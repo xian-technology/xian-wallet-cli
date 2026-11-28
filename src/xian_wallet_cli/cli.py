@@ -30,6 +30,7 @@ from .chain import (
 from .chain_apps import dex, message, nft
 from .domain import (
     MAX_TTL,
+    AccountAuthority,
     Approval,
     Contract,
     Digest,
@@ -39,9 +40,8 @@ from .domain import (
     exact_amount,
     read_arguments,
     read_proposal,
-    verify_approval,
 )
-from .files import load_document, read_key, write_new
+from .files import load_document, read_key, read_private_text, write_new
 from .payments import payments
 from .presentation import ReviewApp, preview_data, render_preview
 from .profiles import Token, contacts, networks, resolve_address, resolve_rpc, tokens
@@ -231,6 +231,12 @@ def approve(
         Path | None, typer.Option(help="Owner-only sender private-key file.")
     ] = None,
     account: Annotated[str | None, typer.Option(help="Named encrypted signing account.")] = None,
+    active_backup: Annotated[
+        Path | None, typer.Option(help="Owner-only encrypted hybrid active backup.")
+    ] = None,
+    authority: Annotated[
+        Path | None, typer.Option(help="Current public registry record exported by a trusted node.")
+    ] = None,
     password_file: PasswordFile = None,
     yes: Annotated[
         bool, typer.Option("--yes", help="Use only after authenticated approval.")
@@ -262,9 +268,33 @@ def approve(
             accepted = typer.confirm("Approve and sign this transfer?")
         if not accepted:
             raise WalletError("approval_cancelled", "Transfer approval cancelled.")
-    wallet = choose_signer(ctx, account, key_file, password_file)
-    proof = reserve_signing(output.store, plan, wallet, replaces=replaces)
-    Journal(output.store).record(plan, proof)
+    trusted = load_document(authority, AccountAuthority) if authority else None
+    if active_backup is not None:
+        if account or key_file or trusted is None:
+            raise WalletError(
+                "invalid_options",
+                "Hybrid signing requires an active backup and independent authority file.",
+            )
+        from .domain import hybrid_sdk
+
+        sdk = hybrid_sdk()
+        data = read_private_text(active_backup, label="active backup", max_bytes=100_000)
+        from cryptography.exceptions import InvalidTag
+
+        try:
+            wallet = sdk.HybridWallet(sdk.decrypt_backup(data, password_for(ctx, password_file)))
+        except (ValueError, InvalidTag) as exc:
+            raise WalletError(
+                "invalid_backup", "Unable to unlock the hybrid active backup."
+            ) from exc
+    else:
+        if trusted is not None:
+            raise WalletError(
+                "wrong_signer", "A registered authority requires a hybrid active backup."
+            )
+        wallet = choose_signer(ctx, account, key_file, password_file)
+    proof = reserve_signing(output.store, plan, wallet, replaces=replaces, authority=trusted)
+    Journal(output.store).record(plan, proof, trusted)
     write_new(out, proof.model_dump_json(indent=2) + "\n")
     output.emit(
         {"proposal_id": proof.proposal_id, "tx_hash": proof.tx_hash, "approval_file": str(out)}
@@ -292,10 +322,8 @@ def submit(
     plan = read_proposal(proposal)
     proof = load_document(approval, Approval)
     node = output.node()
-    verify_approval(plan, proof)
     journal = Journal(output.store)
-    journal.record(plan, proof)
-    result = asyncio.run(submit_transfer(node, plan, proof, wait))
+    result = asyncio.run(submit_transfer(node, plan, proof, wait, on_verified=journal.record))
     journal.update(plan.network, result)
     output.finality(result)
 

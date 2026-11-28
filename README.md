@@ -55,6 +55,12 @@ Once you add a profile, the wallet requires at least one saved profile. To
 replace the active profile, add the replacement if needed, select it with
 `network use NAME`, then remove the old profile with `network remove NAME`.
 
+The coordinated SDK 0.6 candidate supports native hybrid registration, key rotation,
+recovery and reviewed transfers using Ed25519 and ML-DSA-65. Offline approval takes the
+encrypted active backup and a separately authenticated copy of the current
+registry record. The public SDK 0.5 lock serves classical accounts.
+[Hybrid account setup and commands](docs/WALLET.md#hybrid-accounts)
+
 ## Review and send
 
 ```sh

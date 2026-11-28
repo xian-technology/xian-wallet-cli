@@ -29,6 +29,9 @@ class Localnet:
     async def identity(self):
         return self.network
 
+    async def state(self, contract, variable, *keys):
+        return None
+
     async def nonce(self, sender):
         assert sender == SENDER.public_key
         return 3

@@ -3,13 +3,13 @@
 import io
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import qrcode
 import typer
 from rich.console import Console
 
-from .domain import WalletError
+from .domain import AccountAuthority, WalletError, hybrid_sdk
 from .files import load_document, write_new
 from .vault import Account, AccountBackup, new_mnemonic, seal_account, secret_file
 
@@ -146,3 +146,146 @@ def receive(ctx: typer.Context, name: str, qr: bool = False) -> None:
         output = io.StringIO()
         graphic.print_ascii(out=output, tty=False)
         Console().print(output.getvalue(), markup=False, highlight=False)
+
+
+@accounts.command("create-hybrid")
+def create_hybrid(
+    ctx: typer.Context,
+    chain_id: Annotated[str, typer.Option(help="Exact chain ID for the new account.")],
+    transition_chi: Annotated[int, typer.Option(min=1, max=2**53 - 1)],
+    out: Annotated[
+        Path, typer.Option(help="New owner-only directory for custody and registration.")
+    ],
+    password_file: PasswordFile = None,
+) -> None:
+    """Prepare a native hybrid account and its exact signed registration offline."""
+    hybrid_sdk()
+    from xian_py.account_master import MasterAccountTransitionDraft
+
+    from .hybrid_transitions import publish_draft
+
+    password = password_for(ctx, password_file, confirm=True)
+    if len(password) < 12:
+        raise WalletError("weak_password", "Use a backup password of at least 12 characters.")
+    draft = MasterAccountTransitionDraft.create(chain_id)
+    ctx.obj.emit(
+        publish_draft(draft, password, out, operation="create", nonce=0, chi=transition_chi)
+    )
+
+
+@accounts.command("export-authority")
+def export_authority(ctx: typer.Context, sender: str, out: Annotated[Path, typer.Option()]) -> None:
+    """Export the committed authority from your verifying RPC for offline approval."""
+    import asyncio
+
+    from pydantic import TypeAdapter
+
+    from .chain import current_authority
+    from .domain import Address
+
+    sender = TypeAdapter(Address).validate_python(sender)
+
+    async def selected_record():
+        node = ctx.obj.node()
+        return await current_authority(node, await node.identity(), sender)
+
+    authority = asyncio.run(selected_record())
+    if authority is None:
+        raise WalletError("missing_authority", "The sender is not registered for hybrid spending.")
+    remember_current(ctx, authority)
+    write_new(out, authority.model_dump_json() + "\n")
+    ctx.obj.emit({"address": sender, "authority_file": str(out)})
+
+
+@accounts.command("submit-transition", help="Verify and relay a signed key rotation or recovery.")
+@accounts.command("register", help="Verify and relay a signed native account creation.")
+def submit_account_operation(
+    ctx: typer.Context,
+    signed_file: Path,
+    address: Annotated[str, typer.Option()],
+    wait: Annotated[float, typer.Option(min=0.1, max=120)] = 12,
+) -> None:
+    import asyncio
+
+    from .hybrid_transitions import relay_transition
+
+    ctx.obj.finality(
+        asyncio.run(
+            relay_transition(
+                ctx.obj.node(), signed_file, address, wait, creation=ctx.info_name == "register"
+            )
+        )
+    )
+
+
+def remember_current(ctx, trusted: AccountAuthority) -> None:
+    from .activity import remember_authority
+
+    with ctx.obj.store.transaction(write=True) as db:
+        remember_authority(db, trusted.network, trusted.sender, trusted)
+
+
+@accounts.command("restore-active")
+def restore_active(
+    ctx: typer.Context,
+    master: Annotated[Path, typer.Option()],
+    authority: Annotated[Path, typer.Option()],
+    out: Annotated[Path, typer.Option()],
+    password_file: PasswordFile = None,
+):
+    """Recover an encrypted active backup from the offline master and current public record."""
+    from .hybrid_transitions import credential
+
+    sdk = hybrid_sdk()
+    password = password_for(ctx, password_file)
+    current = load_document(authority, AccountAuthority)
+    backup = credential(master, password, "active", current, master=True)
+    remember_current(ctx, current)
+    wallet = sdk.HybridWallet(backup).with_committed_policy(current.policy, current.record)
+    encrypted = wallet.export_active_backup(password)
+    if sdk.decrypt_backup(encrypted, password)["record"] != current.record:
+        raise WalletError(
+            "backup_mismatch", "Restored backup did not reopen to the current record."
+        )
+    write_new(out, encrypted)
+    ctx.obj.emit({"address": current.sender, "active_backup": str(out)})
+
+
+@accounts.command("change-keys")
+def change_keys(
+    ctx: typer.Context,
+    operation: Literal["rotate", "recover"],
+    credential_file: Annotated[Path, typer.Option("--credential")],
+    authority: Annotated[Path, typer.Option()],
+    nonce: Annotated[int, typer.Option(min=0, max=2**53 - 1)],
+    out: Annotated[Path, typer.Option()],
+    password_file: PasswordFile = None,
+):
+    """Save the next master, then sign a key rotation or recovery using the existing authority."""
+    hybrid_sdk()
+    from xian_py.account_master import MasterAccountTransitionDraft
+
+    from .hybrid_transitions import credential, publish_draft
+
+    password = password_for(ctx, password_file)
+    current = load_document(authority, AccountAuthority)
+    role = "active" if operation == "rotate" else "recovery"
+    old = credential(credential_file, password, role, current)
+    remember_current(ctx, current)
+    draft = MasterAccountTransitionDraft(
+        current.network.chain_id,
+        current.sender,
+        current.record["epoch"] + 1,
+        policy_version=current.policy["version"],
+    )
+    ctx.obj.emit(
+        publish_draft(
+            draft,
+            password,
+            out,
+            operation=operation,
+            nonce=nonce,
+            chi=current.policy["transition_chi"],
+            authority=old,
+        )
+    )

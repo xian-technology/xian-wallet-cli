@@ -46,3 +46,31 @@ def test_restore_derive_backup_and_receive_without_exposing_secrets(tmp_path):
     )
     assert recovery["data"]["address"] == expected
     assert PHRASE.encode() not in (home / "wallet.sqlite3").read_bytes()
+
+
+def test_missing_hybrid_sdk_never_generates_legacy_keys(tmp_path, monkeypatch):
+    import sys
+
+    from typer.testing import CliRunner
+
+    from xian_wallet_cli.cli import app
+
+    monkeypatch.setitem(sys.modules, "xian_py.hybrid", None)
+    folder = tmp_path / "keys"
+    result = CliRunner().invoke(
+        app,
+        [
+            "--json",
+            "account",
+            "create-hybrid",
+            "--chain-id",
+            "local",
+            "--transition-chi",
+            "10",
+            "--out",
+            str(folder),
+        ],
+    )
+    assert result.exit_code == 2
+    assert "hybrid_sdk_required" in result.stdout
+    assert not folder.exists()
