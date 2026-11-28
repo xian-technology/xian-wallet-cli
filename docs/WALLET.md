@@ -1,5 +1,86 @@
 # Wallet workflows
 
+## Hybrid accounts
+
+Wallet CLI 0.3 installs the Python SDK's HD and hybrid signing support by
+default. For this release candidate, use a standalone checkout of the wallet
+branch. The lockfile selects the exact SDK and account-library commits.
+
+```sh
+uv sync --locked
+uv run --locked xian-wallet --help
+```
+
+Use `uv run --locked xian-wallet` or the checkout's `.venv/bin/xian-wallet` for
+the commands below. Once version 0.3.0 is published, a normal
+`uv tool install 'xian-tech-wallet-cli>=0.3.0,<0.4'` brings in the same signing
+capabilities.
+Generate the master and active backup on the owner's offline machine. Set
+`CHAIN_ID` to the intended chain and `REGISTRATION_CHI` from its committed
+account policy.
+
+```sh
+xian-wallet account create-hybrid --chain-id "$CHAIN_ID" --transition-chi "$REGISTRATION_CHI" --out custody
+```
+
+Record the returned address, keep `master.json` offline and use the encrypted
+`active.json` on the signing machine. The master can recover both roles.
+Fund the new address for its registration fee. On the machine connected to your
+own verifying node, relay `registration.json` and export the resulting public
+authority. The wallet verifies both role proofs and the self-certifying address
+before registration. The first block hash in a named network profile should
+come from an independent source.
+
+```sh
+xian-wallet account register registration.json --address "$ADDRESS"
+xian-wallet account export-authority "$ADDRESS" --out authority.json
+xian-wallet prepare --from "$ADDRESS" --to "$RECIPIENT" --amount 1 --out proposal.json
+```
+
+Transfer the authority file to the offline wallet through an independently
+authenticated channel. Obtain a fresh file after rotation, recovery or a
+policy change. A first-block pin identifies the network. Current registry
+reads require an honest, synchronized verifying RPC. An offline machine can
+recognize rotations it has already seen and needs fresh trusted input to learn
+about later ones. Approve locally, then relay only the proposal and approval.
+
+```sh
+xian-wallet approve proposal.json --active-backup active.json --authority authority.json --out approval.json
+xian-wallet submit proposal.json --approval approval.json
+```
+
+The signature on the full proposal binds its network fingerprint, expiry,
+estimated cost and maximum cost. A separate signature binds the exact chain
+transaction. Submission checks both against the current registered active
+keys. Each wallet remembers the strongest policy and latest epoch it has seen
+for a sender on that network. Hybrid active backups support reviewed
+transaction approval. Agent grants, message signing and external permit
+formats still use their own classical authority models.
+
+To change both key pairs, export fresh authority and obtain the next committed
+nonce from your verifying node. On the offline machine, a rotation takes the
+current active credential, and a recovery takes the current master or
+recovery-role backup. Both operations write the next encrypted master and
+active backup before signing. The example assumes the current files live in
+`custody/`.
+
+```sh
+xian-wallet account change-keys rotate --credential custody/active.json --authority authority.json --nonce "$NEXT_NONCE" --out rotated
+xian-wallet account submit-transition rotated/transition.json --address "$ADDRESS"
+xian-wallet account export-authority "$ADDRESS" --out rotated-authority.json
+```
+
+For recovery, use `account change-keys recover --credential custody/master.json`
+with the corresponding current authority, next nonce and new output directory.
+Keep both generations of backups until your verifying node reports a successful
+receipt and the exported record contains the new keys. Retry the exact signed
+transition after a timeout. The account address stays the same. To reconstruct
+an active backup from the current master on the offline machine:
+
+```sh
+xian-wallet account restore-active --master rotated/master.json --authority rotated-authority.json --out restored-active.json
+```
+
 ## Automation conventions
 
 Use a wallet home for the trusted signer and a separate one for the agent.

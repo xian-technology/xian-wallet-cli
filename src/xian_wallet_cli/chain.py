@@ -18,6 +18,7 @@ from xian_py.transaction import (
 from xian_py.xian_async import XianAsync
 
 from .domain import (
+    AccountAuthority,
     Address,
     Approval,
     CallPlan,
@@ -48,6 +49,7 @@ class Finality(Document):
 
 class TransferNetwork(Protocol):
     async def identity(self) -> Network: ...
+    async def state(self, contract: str, variable: str, *keys: object): ...
     async def nonce(self, sender: str) -> int: ...
     async def estimate(self, payload: dict) -> int: ...
     async def lookup(self, tx_hash: str) -> Finality | None: ...
@@ -277,19 +279,53 @@ async def estimate_limits(
     }
 
 
+async def current_authority(rpc: TransferNetwork, network: Network, sender: str):
+    """Trust only committed data supplied by the operator's verifying node."""
+    policy = await rpc.state("_accounts", "policy")
+    if policy is None:
+        return None
+    from .domain import hybrid_sdk
+
+    try:
+        version = hybrid_sdk().committed_policy_version(policy)
+    except ValueError as exc:
+        raise WalletError(
+            "unknown_policy", "The node returned an unsupported account policy."
+        ) from exc
+    record = await rpc.state("_accounts", "records", sender)
+    if record is None:
+        if version == 1:
+            return None
+        raise WalletError("missing_authority", "The sender has no registered hybrid authority.")
+    return AccountAuthority(network=network, sender=sender, policy=policy, record=record)
+
+
 async def submit_transfer(
-    rpc: TransferNetwork, plan: Proposal, approval: Approval, wait_seconds: float
+    rpc: TransferNetwork,
+    plan: Proposal,
+    approval: Approval,
+    wait_seconds: float,
+    *,
+    on_verified=None,
 ) -> Finality:
-    transaction = verify_approval(plan, approval)
     if await rpc.identity() != plan.network:
         raise WalletError(
             "network_mismatch", "The RPC is on a different network than the proposal."
         )
+    authority = await current_authority(rpc, plan.network, plan.sender)
+    transaction = verify_approval(plan, approval, authority=authority)
+    if on_verified is not None:
+        on_verified(plan, approval, authority)
+    return await submit_prepared(rpc, transaction, wait_seconds, plan=plan)
+
+
+async def submit_prepared(rpc, transaction, wait_seconds, *, plan=None) -> Finality:
     tx_hash = transaction.tx_hash
     current_receipt = await rpc.lookup(tx_hash)
     if current_receipt is not None:
         return current_receipt
-    plan.require_unexpired(now())
+    if plan is not None:
+        plan.require_unexpired(now())
     try:
         rejection = await rpc.broadcast(transaction)
     except TimeoutError, TransportError:

@@ -7,6 +7,16 @@ transaction signature. Signing and submission verify that identity and the
 transaction hash. The original v1 native transfer messages retain their
 wire shape.
 
+Registered hybrid accounts use a second approval version. The active keys sign
+the proposal ID in a dedicated SDK domain and the transaction payload in its
+protocol domain. Both signatures use Ed25519 and ML-DSA-65. An authority
+file binds the committed record to a network fingerprint and sender for offline
+review. Submission fetches the policy and record from the configured verifying
+node. A local registry record blocks classical fallback and observed epoch or
+policy rollback for that sender. Registration, rotation and recovery publish the
+next encrypted master and reopen both backups before signing. Their signed
+transitions can be relayed and retried by hash without sharing custody.
+
 `state.py` owns the local SQLite transaction boundary. Public account
 metadata, contacts, profiles and watched assets are separate from custody.
 `vault.py` encrypts account secrets with Argon2id and XChaCha20-Poly1305.

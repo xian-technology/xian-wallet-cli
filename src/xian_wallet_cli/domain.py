@@ -49,6 +49,43 @@ class Network(Document):
     first_block_hash: Digest
 
 
+def hybrid_sdk():
+    try:
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey  # noqa: F401
+        from xian_py import hybrid
+        from xian_py.hybrid import committed_policy_version, verify_wallet_approval  # noqa: F401
+
+        hybrid.backend()
+        return hybrid
+    except ImportError as exc:
+        raise WalletError(
+            "hybrid_sdk_required", "Install the coordinated xian-tech-py[hybrid] 0.6 SDK."
+        ) from exc
+
+
+class AccountAuthority(Document):
+    """Public committed account state from the owner's independently trusted node."""
+
+    network: Network
+    sender: Address
+    policy: dict
+    record: dict
+
+    @model_validator(mode="after")
+    def validate_authority(self):
+        sdk = hybrid_sdk()
+        sdk.AccountRecord.from_dict(self.record)
+        sdk.committed_policy_version(self.policy)
+        return self
+
+    def check(self, plan):
+        if self.network != plan.network or self.sender != plan.sender:
+            raise WalletError(
+                "authority_mismatch",
+                "The trusted account authority belongs to another network or sender.",
+            )
+
+
 def exact_amount(value: str) -> str:
     if not re.fullmatch(r"(?:0|[1-9][0-9]{0,63})(?:\.[0-9]{1,30})?", value):
         raise WalletError("invalid_amount", "Use a plain decimal with up to 30 fractional digits.")
@@ -220,17 +257,63 @@ def read_arguments(path) -> dict:
 
 
 class Approval(Document):
-    version: Literal["xian-wallet-approval-v1"] = "xian-wallet-approval-v1"
+    version: Literal["xian-wallet-approval-v1", "xian-wallet-hybrid-approval-v1"] = (
+        "xian-wallet-approval-v1"
+    )
     proposal_id: Digest
-    approval_signature: Signature
-    transaction_signature: Signature
+    approval_signature: str
+    transaction_signature: str
     tx_hash: Digest
 
+    @model_validator(mode="after")
+    def check_signatures(self):
+        # Fixed component sizes keep the combined approval below the existing 16 KiB file limit.
+        size = 128
+        if self.version == "xian-wallet-hybrid-approval-v1":
+            hybrid_sdk()
+            from xian_accounts.hybrid import AUTH_BYTES
 
-def sign_plan(plan: Proposal, wallet: Wallet, now: int) -> Approval:
+            size = AUTH_BYTES * 2
+        for signature in (self.approval_signature, self.transaction_signature):
+            if len(signature) != size or re.fullmatch("[0-9a-f]+", signature) is None:
+                raise ValueError("invalid approval signature encoding")
+        return self
+
+
+def active_signer_for(plan, wallet, authority):
+    authority.check(plan)
+    if (
+        not isinstance(wallet, hybrid_sdk().HybridWallet)
+        or wallet.chain_id != plan.network.chain_id
+        or wallet.public_key != plan.sender
+    ):
+        raise WalletError(
+            "authority_mismatch", "The active backup belongs to a different sender or chain."
+        )
+    try:
+        return wallet.with_committed_policy(authority.policy, authority.record)
+    except ValueError as exc:
+        raise WalletError(
+            "authority_mismatch", "The active backup differs from the current trusted authority."
+        ) from exc
+
+
+def sign_plan(
+    plan: Proposal, wallet: Wallet, now: int, *, authority: AccountAuthority | None = None
+) -> Approval:
     plan.require_unexpired(now)
     if wallet.public_key != plan.sender:
         raise WalletError("wrong_signer", "The signing key does not match the sender.")
+    if authority is not None:
+        wallet = active_signer_for(plan, wallet, authority)
+        transaction = create_tx(plan.payload, wallet)
+        return Approval(
+            version="xian-wallet-hybrid-approval-v1",
+            proposal_id=plan.proposal_id,
+            approval_signature=wallet.sign_approval(plan.proposal_id),
+            transaction_signature=transaction["metadata"]["auth"]["signature"],
+            tx_hash=prepare_transaction(transaction).tx_hash,
+        )
     transaction = create_tx(plan.payload, wallet)
     return Approval(
         proposal_id=plan.proposal_id,
@@ -240,20 +323,51 @@ def sign_plan(plan: Proposal, wallet: Wallet, now: int) -> Approval:
     )
 
 
-def verify_approval(plan: Proposal, approval: Approval) -> PreparedTransaction:
+def _hybrid_metadata(plan, approval, authority):
+    authority.check(plan)
+    if approval.version != "xian-wallet-hybrid-approval-v1":
+        raise WalletError(
+            "invalid_approval", "The current account authority requires a hybrid approval."
+        )
+    sdk = hybrid_sdk()
+    current = sdk.AccountRecord.from_dict(authority.record)
+    if not sdk.verify_wallet_approval(current, plan.proposal_id, approval.approval_signature):
+        raise WalletError("invalid_approval", "The hybrid proposal signature failed verification.")
+    if not sdk.verify(
+        current.active,
+        current.epoch,
+        canonical_json(plan.payload).encode(),
+        bytes.fromhex(approval.transaction_signature),
+    ):
+        raise WalletError(
+            "invalid_approval", "The hybrid transaction signature failed verification."
+        )
+    return {
+        "tx_format": "xian_account_v2" if authority.policy["version"] == 2 else sdk.TX_FORMAT,
+        "auth": {"scheme": sdk.SCHEME, "signature": approval.transaction_signature},
+    }
+
+
+def verify_approval(
+    plan: Proposal, approval: Approval, *, authority: AccountAuthority | None = None
+) -> PreparedTransaction:
     if approval.proposal_id != plan.proposal_id:
         raise WalletError("approval_mismatch", "The approval covers a different proposal.")
     payload = plan.payload
-    if not verify_msg(plan.sender, plan.approval_message, approval.approval_signature):
-        raise WalletError("invalid_approval", "The proposal approval signature is invalid.")
-    if not verify_msg(plan.sender, canonical_json(payload), approval.transaction_signature):
-        raise WalletError("invalid_approval", "The transaction signature is invalid.")
-    prepared = prepare_transaction(
-        {
-            "payload": payload,
-            "metadata": {"signature": approval.transaction_signature},
-        }
-    )
+    if authority is not None:
+        metadata = _hybrid_metadata(plan, approval, authority)
+    else:
+        if approval.version != "xian-wallet-approval-v1":
+            raise WalletError(
+                "missing_authority",
+                "Hybrid approval verification requires a trusted current record.",
+            )
+        if not verify_msg(plan.sender, plan.approval_message, approval.approval_signature):
+            raise WalletError("invalid_approval", "The proposal approval signature is invalid.")
+        if not verify_msg(plan.sender, canonical_json(payload), approval.transaction_signature):
+            raise WalletError("invalid_approval", "The transaction signature is invalid.")
+        metadata = {"signature": approval.transaction_signature}
+    prepared = prepare_transaction({"payload": payload, "metadata": metadata})
     if prepared.tx_hash != approval.tx_hash:
         raise WalletError("invalid_approval", "The transaction hash does not match the approval.")
     return prepared
