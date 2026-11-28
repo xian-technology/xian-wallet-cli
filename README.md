@@ -7,7 +7,9 @@ use the same Xian SDK transaction format.
 
 ## Install
 
-Use Python 3.14 and uv on macOS or Linux.
+Use Python 3.14 and uv on macOS or Linux. To run the 0.3 release candidate
+from a standalone checkout, run `uv sync --locked` and use
+`uv run --locked xian-wallet`. Install the published wallet with uv.
 
 ```sh
 uv tool install xian-tech-wallet-cli
@@ -55,10 +57,10 @@ Once you add a profile, the wallet requires at least one saved profile. To
 replace the active profile, add the replacement if needed, select it with
 `network use NAME`, then remove the old profile with `network remove NAME`.
 
-The coordinated SDK 0.6 candidate supports native hybrid registration, key rotation,
-recovery and reviewed transfers using Ed25519 and ML-DSA-65. Offline approval takes the
+Wallet CLI 0.3 includes native hybrid registration, key rotation, recovery and
+reviewed transfers using Ed25519 and ML-DSA-65. Offline approval takes the
 encrypted active backup and a separately authenticated copy of the current
-registry record. The public SDK 0.5 lock serves classical accounts.
+registry record.
 [Hybrid account setup and commands](docs/WALLET.md#hybrid-accounts)
 
 ## Review and send

@@ -2,19 +2,19 @@
 
 ## Hybrid accounts
 
-The coordinated Python SDK 0.6 candidate and its `hybrid` dependencies support
-ML-DSA-65 + Ed25519 approvals. The standalone public lock uses SDK 0.5 and
-continues to support classical accounts. For a candidate sibling checkout,
-install the coordinated SDK and account primitives into the CLI environment.
+Wallet CLI 0.3 installs the Python SDK's HD and hybrid signing support by
+default. For this release candidate, use a standalone checkout of the wallet
+branch. The lockfile selects the exact SDK and account-library commits.
 
 ```sh
-uv sync --locked --group dev
-uv pip install --no-deps -e ../xian-contracting/packages/xian-accounts -e ../xian-py
-uv pip install 'cryptography>=48,<49' 'pqcrypto==0.4.0'
-.venv/bin/python -m pytest tests/test_hybrid_account.py
+uv sync --locked
+uv run --locked xian-wallet --help
 ```
 
-Use the installed `.venv/bin/xian-wallet` commands for that environment.
+Use `uv run --locked xian-wallet` or the checkout's `.venv/bin/xian-wallet` for
+the commands below. Once version 0.3.0 is published, a normal
+`uv tool install 'xian-tech-wallet-cli>=0.3.0,<0.4'` brings in the same signing
+capabilities.
 Generate the master and active backup on the owner's offline machine. Set
 `CHAIN_ID` to the intended chain and `REGISTRATION_CHI` from its committed
 account policy.

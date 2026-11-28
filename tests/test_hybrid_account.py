@@ -5,11 +5,6 @@ from typer.testing import CliRunner
 
 from xian_wallet_cli.cli import app
 
-# The public PyPI lock still targets the classical SDK. The coordinated train
-# supplies the hybrid dependencies for this suite (see docs/WALLET.md).
-pytest.importorskip("xian_py.account_master")
-pytest.importorskip("pqcrypto.sign.ml_dsa_65")
-
 
 def test_native_account_files_preserve_both_roles_and_sign_exact_registration(tmp_path):
     from xian_accounts.hybrid import AccountRecord, account_address, verify
