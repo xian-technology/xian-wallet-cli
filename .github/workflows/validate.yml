@@ -28,15 +28,22 @@ jobs:
           node-version: 24
 
       - name: Install locked dependencies
-        run: uv sync --locked --extra shielded
+        run: uv sync --locked --extra legacy-archive
+
+      - name: Build the pinned private wallet engine
+        run: |
+          sh scripts/install-matrict-engine.sh "$RUNNER_TEMP/matrict-sdk"
+          echo "$RUNNER_TEMP/matrict-sdk/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Check lint and formatting
         run: |
-          uv run --locked --extra shielded ruff check
-          uv run --locked --extra shielded ruff format --check
+          uv run --locked --extra legacy-archive ruff check
+          uv run --locked --extra legacy-archive ruff format --check
 
       - name: Run Python tests
-        run: uv run --locked --extra shielded pytest
+        env:
+          XIAN_REQUIRE_MATRICT_ENGINE: "1"
+        run: uv run --locked --extra legacy-archive pytest
 
       - name: Run WalletConnect tests
         run: node --test tests/walletconnect.test.mjs

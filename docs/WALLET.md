@@ -191,27 +191,68 @@ The agent runs `x402 submit offer.json payment.json --out response.data`.
 The same signed payment ID can be retried if the resource response is lost.
 This flow uses GET resources and the SDK's Xian x402 v2 exact profile.
 
-## Shielded notes
+## Private XIAN
 
-Install the optional proof SDK with `uv tool install 'xian-tech-wallet-cli[shielded]'`.
-Select the profile for a chain with the zk feature, a deployed shielded-note
-contract, its matching registered proof bundle, and BDS. Keep encrypted
-snapshots and recovery seeds with the owner.
+On a network that enables `xian-matrict-n50-v1`, native XIAN can enter
+the `con_native_shielded_pool` escrow. A private wallet has its own encrypted
+backup. The public fee-paying account signs each outer transaction. Its address
+and network connection are visible. Deposits disclose their amount and
+withdrawals disclose their amount and public destination.
 
-- `shielded create CONTRACT --out snapshot.json` creates a shielded account.
-  Use `--seed-file` to recover one. `shielded export-recovery` writes an
-  owner-only seed file. `shielded receive SNAPSHOT --out recipient.json`
-  exports only public shielded receiving keys.
-- `shielded sync SNAPSHOT --out synced.json` scans indexed output records,
-  updates spent status and writes an encrypted replacement snapshot.
-- `shielded prepare ACTION SNAPSHOT --from ACCOUNT --amount UNITS
-  --bundle TRUSTED_BUNDLE --out proposal.json` reviews the private terms
-  and proves locally. Actions are `deposit`, `transfer`, and `withdraw`.
-  For `transfer`, `--to` is a public shielded recipient file. For
-  `withdraw`, `--to` is a public Xian address or saved contact.
-  The resulting proposal carries public proof data. Use the normal
-  transaction approval and receipt workflow to submit it.
+Build the pinned `@xian-tech/client` 0.5.0 engine using the
+[source installation instructions](../README.md#install) and keep its
+`xian-matrict-wallet` executable on PATH. The executable loads the packaged
+WASM prover locally. Select a profile pinned to your own verifying node.
+The backend scans the full committed note and serial lists, with bounded
+pages and checks against CometBFT headers. The full node supplies application
+state. Saving a first-block hash alone does not authenticate arbitrary RPC
+answers. Proof generation and decryption use the owner's machine.
 
-Direct shielded transactions can expose the transaction origin. The input
-notes and shielded recipient are reviewed on the owner machine before
-proving. Resync after commitment or when recovering from an older snapshot.
+Amounts are integer atoms. 100,000,000 atoms equal one XIAN. For a one-XIAN
+deposit by `primary`, run the following commands in order. Approve, submit
+and wait for a successful receipt for the allowance before preparing the
+deposit. Use the ordinary approval and submission workflow for each proposal.
+
+```sh
+xian-wallet shielded create --out private.wallet
+xian-wallet shielded allowance --from primary --amount 100000000 --out allowance.json
+# Approve, submit and confirm allowance.json.
+xian-wallet shielded prepare deposit private.wallet --from primary \
+  --amount 100000000 --out deposit.json
+# Approve, submit and confirm deposit.json.
+xian-wallet shielded balance private.wallet
+```
+
+The recipient runs `shielded invoice private.wallet --out receive.xmi` and
+sends the public, single-use invoice to the payer over an authenticated channel.
+The payer runs `shielded prepare transfer PRIVATE_WALLET --from SPONSOR
+--amount ATOMS --to receive.xmi --out payment.json`. A withdrawal uses
+`shielded prepare withdraw PRIVATE_WALLET --from SPONSOR --amount ATOMS
+--to PUBLIC_ADDRESS --out withdrawal.json`. A spend requires two owned inputs
+and 50 candidate pairs from the finalized pool. The public on-chain set and
+usage patterns determine the practical anonymity available.
+
+The owner reviews the private payment locally. Offline approval binds the pool
+ID, public record bytes, sender, network, nonce and maximum chi. For a deposit
+or withdrawal, the wallet decodes the public amount and withdrawal destination
+from those bytes. Only a successful committed receipt transfers funds. Recover
+an uncertain submission by hash before preparing another spend.
+
+Copy the encrypted backup to secure storage and keep its password separately.
+`shielded restore BACKUP --out restored.wallet` checks the password and pool.
+`shielded sync restored.wallet` scans the committed public history and discovers
+funds, including notes received after the backup was taken. `shielded balance`
+also syncs. The owner needs a verifying node retaining the pool state and its
+checkpoint header. Both commands update the backup atomically. Use
+`--password-file` with a mode-0600 file for trusted headless workflows.
+
+### Historical note recovery
+
+Use `uv tool install 'xian-tech-wallet-cli[legacy-archive]'` for the historical
+reader. On the original network, `shielded archive import-seed CONTRACT
+--seed-file SEED --out snapshot.json` imports an existing legacy or version 3
+ML-KEM seed. `shielded archive sync SNAPSHOT --out refreshed.json` scans
+that contract's indexed receipt outputs in their original slots.
+`shielded archive export-recovery SNAPSHOT --out SEED` exports its seed to a
+new owner-only file. Historical archives and native private XIAN wallets have
+separate keys, formats and balances.

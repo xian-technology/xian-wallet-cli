@@ -43,8 +43,14 @@ protection on released signatures.
 `chain.py` adapts the Xian SDK for simulation, identity, balance, event
 reads and finality. Public HTTPS RPCs use an explicit saved identity.
 `chain_apps.py`, `payments.py`, and `shielded.py` own reviewed product
-operations. x402 keeps its independent permit nonce ledger. Shielded
-operations use the native proof toolkit and encrypted local snapshots.
+operations. x402 keeps its independent permit nonce ledger. The native XIAN
+pool uses the shared local JavaScript/WASM engine over stdin. `matrict_history.py`
+reads immutable note and serial prefixes from a trusted validating node and
+checks the sampled root against a committed header. The wallet serializes owner
+updates through a sibling file lock and atomically publishes the encrypted
+backup before exposing invoices or records. Native proposals have their own
+version and bind the genesis pool ID in the approval. Historical snapshots use
+the optional archive reader.
 The optional WalletConnect sidecar validates session scope and invokes
 the same CLI review and signer for each write.
 

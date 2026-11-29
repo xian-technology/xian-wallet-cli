@@ -7,7 +7,7 @@ use the same Xian SDK transaction format.
 
 ## Install
 
-Use Python 3.14 and uv on macOS or Linux. To run the 0.3 release candidate
+Use Python 3.14 and uv on macOS or Linux. To run the 0.4 release candidate
 from a standalone checkout, run `uv sync --locked` and use
 `uv run --locked xian-wallet`. Install the published wallet with uv.
 
@@ -16,7 +16,16 @@ uv tool install xian-tech-wallet-cli
 xian-wallet --help
 ```
 
-For shielded notes, install with `uv tool install 'xian-tech-wallet-cli[shielded]'`.
+The source checkout can build the matching `@xian-tech/client` 0.5.0 engine
+with Git, Node.js 24 and npm. Choose a new local directory.
+
+```sh
+sh scripts/install-matrict-engine.sh "$HOME/xian-matrict-sdk"
+export PATH="$HOME/xian-matrict-sdk/node_modules/.bin:$PATH"
+```
+
+The owner's verifying node must serve an enabled MatRiCT+ pool.
+[Private XIAN and historical recovery](docs/WALLET.md#private-xian)
 If uv reports that its executable directory is outside `PATH`, run
 `uv tool update-shell` and open a fresh terminal.
 
@@ -57,7 +66,7 @@ Once you add a profile, the wallet requires at least one saved profile. To
 replace the active profile, add the replacement if needed, select it with
 `network use NAME`, then remove the old profile with `network remove NAME`.
 
-Wallet CLI 0.3 includes native hybrid registration, key rotation, recovery and
+The wallet supports native hybrid registration, key rotation, recovery and
 reviewed transfers using Ed25519 and ML-DSA-65. Offline approval takes the
 encrypted active backup and a separately authenticated copy of the current
 registry record.
@@ -116,9 +125,9 @@ the competing transactions is finalized.
 From a source checkout, use `uv run xian-wallet --help` to run the CLI.
 
 ```sh
-uv run --extra shielded ruff check
-uv run --extra shielded ruff format --check
-uv run --extra shielded pytest
+uv run --extra legacy-archive ruff check
+uv run --extra legacy-archive ruff format --check
+uv run --extra legacy-archive pytest
 node --test tests/walletconnect.test.mjs
 ```
 

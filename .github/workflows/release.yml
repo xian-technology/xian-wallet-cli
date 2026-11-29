@@ -32,13 +32,25 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
 
       - name: Install locked dependencies
-        run: uv sync --locked --extra shielded
+        run: uv sync --locked --extra legacy-archive
+
+      - name: Set up Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: 24
+
+      - name: Build the pinned private wallet engine
+        run: |
+          sh scripts/install-matrict-engine.sh "$RUNNER_TEMP/matrict-sdk"
+          echo "$RUNNER_TEMP/matrict-sdk/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Validate the wallet
+        env:
+          XIAN_REQUIRE_MATRICT_ENGINE: "1"
         run: |
-          uv run --locked --extra shielded ruff check
-          uv run --locked --extra shielded ruff format --check
-          uv run --locked --extra shielded pytest
+          uv run --locked --extra legacy-archive ruff check
+          uv run --locked --extra legacy-archive ruff format --check
+          uv run --locked --extra legacy-archive pytest
           node --test tests/walletconnect.test.mjs
 
       - name: Build and check the distributions
