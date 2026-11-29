@@ -203,6 +203,8 @@ Build the pinned `@xian-tech/client` 0.5.0 engine using the
 [source installation instructions](../README.md#install) and keep its
 `xian-matrict-wallet` executable on PATH. The executable loads the packaged
 WASM prover locally. Select a profile pinned to your own verifying node.
+The node must enable transaction simulation to prepare an allowance or pool
+call. Operators can enable `simulation_enabled` on a private RPC endpoint.
 The backend scans the full committed note and serial lists, with bounded
 pages and checks against CometBFT headers. The full node supplies application
 state. Saving a first-block hash alone does not authenticate arbitrary RPC
