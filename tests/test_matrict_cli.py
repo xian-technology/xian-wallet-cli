@@ -198,6 +198,24 @@ def test_engine_cannot_persist_plaintext_recovery_data_in_the_backup():
         assert exc.value.code == "invalid_backup" and "test-secret" not in str(exc.value)
 
 
+def test_aggregate_balance_can_exceed_one_note_limit():
+    import pytest
+
+    from xian_wallet_cli.domain import WalletError
+    from xian_wallet_cli.shielded import private_balance
+
+    amount = str(2 * (2**63 - 1))
+    assert private_balance({"balance": amount, "note_count": 2}, 2) == (amount, 2)
+    for bad in (
+        {"balance": amount, "note_count": 1},
+        {"balance": "0", "note_count": 3},
+        {"balance": "0", "note_count": True},
+        {"balance": "-1", "note_count": 1},
+    ):
+        with pytest.raises(WalletError):
+            private_balance(bad, 2)
+
+
 def test_public_record_review_checks_the_operation_and_every_public_field(monkeypatch):
     import hashlib
 

@@ -4,7 +4,7 @@ requires-python = "==3.14.*"
 
 [manifest]
 overrides = [
-    { name = "xian-tech-accounts", extras = ["hybrid"], git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-accounts&rev=15dc52f1ce07fb223e23cc89dbb6da61fd3bb07f" },
+    { name = "xian-tech-accounts", extras = ["hybrid"], git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-accounts&rev=1944732fbf0d78b4c81b2f779b77b35815467e9b" },
     { name = "xian-tech-runtime-types", specifier = "==0.1.6" },
 ]
 
@@ -772,7 +772,7 @@ wheels = [
 [[package]]
 name = "xian-tech-accounts"
 version = "0.2.0"
-source = { git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-accounts&rev=15dc52f1ce07fb223e23cc89dbb6da61fd3bb07f#15dc52f1ce07fb223e23cc89dbb6da61fd3bb07f" }
+source = { git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-accounts&rev=1944732fbf0d78b4c81b2f779b77b35815467e9b#1944732fbf0d78b4c81b2f779b77b35815467e9b" }
 dependencies = [
     { name = "pynacl" },
 ]
@@ -784,8 +784,8 @@ hybrid = [
 
 [[package]]
 name = "xian-tech-py"
-version = "0.6.0"
-source = { git = "https://github.com/xian-technology/xian-py.git?rev=2d47ceee4f4542bc6b44a97ef56c6943aa10581a#2d47ceee4f4542bc6b44a97ef56c6943aa10581a" }
+version = "0.7.0"
+source = { git = "https://github.com/xian-technology/xian-py.git?rev=5679ebcbb5f5f39efa2a6dc0fe6806381982db93#5679ebcbb5f5f39efa2a6dc0fe6806381982db93" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pynacl" },
@@ -813,7 +813,7 @@ wheels = [
 
 [[package]]
 name = "xian-tech-wallet-cli"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -830,8 +830,8 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-shielded = [
-    { name = "xian-tech-zk" },
+legacy-archive = [
+    { name = "xian-tech-zk", extra = ["pq-delivery"] },
 ]
 
 [package.dev-dependencies]
@@ -851,12 +851,12 @@ requires-dist = [
     { name = "textual", specifier = ">=6,<9" },
     { name = "typer", specifier = ">=0.29.3,<1" },
     { name = "xian-tech-accounts", extras = ["hybrid"], specifier = ">=0.2.0,<0.3" },
-    { name = "xian-tech-py", extras = ["hd", "hybrid"], git = "https://github.com/xian-technology/xian-py.git?rev=2d47ceee4f4542bc6b44a97ef56c6943aa10581a" },
+    { name = "xian-tech-py", extras = ["hd", "hybrid"], git = "https://github.com/xian-technology/xian-py.git?rev=5679ebcbb5f5f39efa2a6dc0fe6806381982db93" },
     { name = "xian-tech-runtime-types", specifier = ">=0.1.6,<0.2" },
-    { name = "xian-tech-zk", marker = "extra == 'shielded'", specifier = ">=0.2.1,<0.3" },
+    { name = "xian-tech-zk", extras = ["pq-delivery"], marker = "extra == 'legacy-archive'", git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-zk&rev=7c9f67612147e2e27cea9f52757f02eb98725691" },
     { name = "yarl", specifier = ">=1.20,<2" },
 ]
-provides-extras = ["shielded"]
+provides-extras = ["legacy-archive"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -867,17 +867,15 @@ dev = [
 
 [[package]]
 name = "xian-tech-zk"
-version = "0.2.1"
-source = { registry = "https://pypi.org/simple" }
+version = "0.2.2"
+source = { git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-zk&rev=7c9f67612147e2e27cea9f52757f02eb98725691#7c9f67612147e2e27cea9f52757f02eb98725691" }
 dependencies = [
     { name = "pynacl" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/7e/c48a75b997d1e546cad15411999a26fe616d93804f694b30a93f59bfd3ac/xian_tech_zk-0.2.1.tar.gz", hash = "sha256:b5e81f742cd11ad921c11fba162ef9d1c5a7725aa6e2ebc75274568dadd5c4fe", size = 90526, upload-time = "2026-11-17T22:20:48.311Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/dd/a8/b9f2b916979a4d3c29b1282f7484d020aec76af2ccd9e3eff40bc7a2f138/xian_tech_zk-0.2.1-cp314-abi3-macosx_10_12_x86_64.whl", hash = "sha256:de6d16d40ba0a4da85805e505f8218cccfa6eb449e567064ab37585e114cb6b4", size = 1249344, upload-time = "2026-11-17T22:20:42.093Z" },
-    { url = "https://files.pythonhosted.org/packages/93/81/9c1abe55610dd3b1013ea4e6e9e6acb360318b55b140c4064ddf07f8b599/xian_tech_zk-0.2.1-cp314-abi3-macosx_11_0_arm64.whl", hash = "sha256:2c5e2e77d54c47487ba8b352d139f83e8656696fccdf34cc208b6a589caf972f", size = 1205964, upload-time = "2026-11-17T22:20:43.865Z" },
-    { url = "https://files.pythonhosted.org/packages/00/40/37de6bb22a96ada6f1d39f501843ac263ea61cf1f136f23b80e0bee3d191/xian_tech_zk-0.2.1-cp314-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:64b3a324e157f1aa77ca3104e1aeed966172c5d2775128e3b2c774169c163256", size = 1331209, upload-time = "2026-11-17T22:20:45.417Z" },
-    { url = "https://files.pythonhosted.org/packages/fe/0f/4910306683961fa9081ab8b69dfc9d395b5387e5b9bf4502d63807b59aeb/xian_tech_zk-0.2.1-cp314-abi3-win_amd64.whl", hash = "sha256:3f0cc9150e258c9955c03b2739c694e3b256a54f1141e297e9147f006eee9b62", size = 1106808, upload-time = "2026-11-17T22:20:46.89Z" },
+
+[package.optional-dependencies]
+pq-delivery = [
+    { name = "cryptography" },
 ]
 
 [[package]]

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xian-tech-wallet-cli"
-version = "0.3.0"
+version = "0.4.0"
 description = "Xian wallet for terminals and agents"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
@@ -19,7 +19,7 @@ dependencies = [
     "textual>=6,<9",
     "typer>=0.29.3,<1",
     "xian-tech-accounts[hybrid]>=0.2.0,<0.3",
-    "xian-tech-py[hd,hybrid]>=0.6.0,<0.7",
+    "xian-tech-py[hd,hybrid]>=0.7.0,<0.8",
     "xian-tech-runtime-types>=0.1.6,<0.2",
     "yarl>=1.20,<2",
 ]
@@ -33,8 +33,8 @@ Issues = "https://github.com/xian-technology/xian-wallet-cli/issues"
 xian-wallet = "xian_wallet_cli.cli:app"
 
 [project.optional-dependencies]
-shielded = [
-    "xian-tech-zk>=0.2.1,<0.3",
+legacy-archive = [
+    "xian-tech-zk[pq-delivery]>=0.2.2,<0.3",
 ]
 
 [dependency-groups]
@@ -60,9 +60,10 @@ select = ["E", "F", "I"]
 # These immutable candidate inputs also resolve in a standalone wallet checkout.
 [tool.uv]
 override-dependencies = [
-    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting.git@15dc52f1ce07fb223e23cc89dbb6da61fd3bb07f#subdirectory=packages/xian-accounts",
+    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting.git@1944732fbf0d78b4c81b2f779b77b35815467e9b#subdirectory=packages/xian-accounts",
     "xian-tech-runtime-types==0.1.6",
 ]
 
 [tool.uv.sources]
-xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "2d47ceee4f4542bc6b44a97ef56c6943aa10581a" }
+xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "5679ebcbb5f5f39efa2a6dc0fe6806381982db93" }
+xian-tech-zk = { git = "https://github.com/xian-technology/xian-contracting.git", rev = "7c9f67612147e2e27cea9f52757f02eb98725691", subdirectory = "packages/xian-zk" }

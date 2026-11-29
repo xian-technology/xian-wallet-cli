@@ -21,6 +21,7 @@ shielded = typer.Typer(no_args_is_help=True, help="Manage private XIAN on the se
 shielded.add_typer(archive, name="archive")
 Out = Annotated[Path, typer.Option(help="Write a new file without replacing an existing one.")]
 Atoms = Annotated[str, typer.Option(help="Integer XIAN atoms. 100,000,000 atoms equal one XIAN.")]
+MAX_NOTE_ATOMS = 2**63 - 1
 
 
 async def active_scope(node):
@@ -97,7 +98,7 @@ def invoice(ctx: typer.Context, backup: Path, out: Out, password_file: PasswordF
 def atom_count(value, *, zero=False):
     if (
         not re.fullmatch(r"0|[1-9][0-9]{0,18}", value)
-        or int(value) > 2**63 - 1
+        or int(value) > MAX_NOTE_ATOMS
         or (value == "0" and not zero)
     ):
         raise WalletError(
@@ -111,6 +112,21 @@ def xian_value(value):
     return f"{whole}.{fraction:08d}".rstrip("0").rstrip(".") if fraction else str(whole)
 
 
+def private_balance(reply, total_notes):
+    amount, count = reply.get("balance"), reply.get("note_count")
+    if (
+        type(count) is not int
+        or not 0 <= count <= total_notes
+        or not isinstance(amount, str)
+        or not re.fullmatch(r"0|[1-9][0-9]{0,28}", amount)
+        or int(amount) > count * MAX_NOTE_ATOMS
+    ):
+        raise WalletError(
+            "invalid_balance", "The local engine returned an invalid private balance."
+        )
+    return amount, count
+
+
 def scan(ctx, backup, password_file):
     password = password_for(ctx, password_file)
 
@@ -121,12 +137,7 @@ def scan(ctx, backup, password_file):
     scope, history = asyncio.run(read())
     with locked_backup(backup) as old:
         reply = execute("sync", scope, password, backup=old, history=history)
-        value = reply.get("balance")
-        if not isinstance(value, str):
-            raise WalletError(
-                "invalid_balance", "The local engine returned no verified private balance."
-            )
-        atom_count(value, zero=True)
+        value, count = private_balance(reply, len(history["notes"]))
         save_backup(backup, encrypted_result(reply), replace=True)
     ctx.obj.emit(
         {
@@ -135,7 +146,7 @@ def scan(ctx, backup, password_file):
             "scope": scope,
             "balance_atoms": value,
             "balance_xian": xian_value(value),
-            "note_count": reply.get("note_count"),
+            "note_count": count,
         }
     )
 
