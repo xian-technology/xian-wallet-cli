@@ -13,7 +13,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Collapsible, Footer, Static
 
 from .chain import now
-from .domain import Plan, Proposal
+from .domain import Plan, PrivatePlan, Proposal
 
 ACCENT = "#adff2f"
 
@@ -25,6 +25,15 @@ def expiry_text(plan: Proposal) -> str:
 def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
     if isinstance(plan, Plan):
         return "Review transfer", f"{plan.amount} XIAN", [("To", plan.recipient)]
+    if isinstance(plan, PrivatePlan):
+        return (
+            "Review private XIAN call",
+            plan.function,
+            [
+                ("Pool ID", plan.pool_id),
+                *[(key, str(value)) for key, value in plan.public_record.items()],
+            ],
+        )
     args = plan.payload["kwargs"]
     if plan.contract == "con_dex" and plan.function == "swapExactTokenForToken":
         return (
@@ -85,7 +94,7 @@ def rows(plan: Proposal) -> list[tuple[str, str]]:
         ("Expires", expiry_text(plan)),
     ]
     _, _, details = reviewed_action(plan)
-    if isinstance(plan, Plan):
+    if isinstance(plan, (Plan, PrivatePlan)):
         return [*details, *scope]
     arguments = json.dumps(plan.payload["kwargs"], ensure_ascii=True, indent=2)
     return [*details, *scope, ("Arguments", arguments)]

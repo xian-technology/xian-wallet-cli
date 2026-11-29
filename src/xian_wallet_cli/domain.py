@@ -1,8 +1,11 @@
 """Versioned approval documents and their exact Xian transaction."""
 
+import base64
+import binascii
 import hashlib
 import json
 import re
+from functools import cached_property
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -12,6 +15,7 @@ from pydantic import (
     JsonValue,
     StringConstraints,
     TypeAdapter,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -163,6 +167,40 @@ class Plan(ProposalBase):
         )
 
 
+NATIVE_POOL = "con_native_shielded_pool"
+MATRICT_OPERATIONS = {"deposit", "pay", "withdraw"}
+# Strict account signatures cover at most 131072 canonical payload bytes.
+MAX_PRIVATE_PAYLOAD = 131_072
+MAX_PROPOSAL_FILE = MAX_PRIVATE_PAYLOAD + 4096
+
+
+def native_pool_call(contract, function, kwargs) -> bool:
+    return (
+        contract == NATIVE_POOL
+        and function in MATRICT_OPERATIONS
+        and set(kwargs) == {"record"}
+        and isinstance(kwargs["record"], str)
+    )
+
+
+def exact_call_kwargs(contract, function, kwargs):
+    check_exact_numbers(kwargs)
+    wire = normalize_transaction_payload({"kwargs": kwargs})["kwargs"]
+    size = len(canonical_json(wire).encode())
+    if native_pool_call(contract, function, wire):
+        if size > MAX_PRIVATE_PAYLOAD:
+            raise ValueError("private pool record exceeds the strict payload limit")
+        try:
+            record = base64.b64decode(wire["record"], validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("private pool record must use canonical base64") from exc
+        if not record or base64.b64encode(record).decode() != wire["record"]:
+            raise ValueError("private pool record must use canonical base64")
+    elif size > 10_000:
+        raise ValueError("transaction arguments exceed 10 KiB")
+    return wire
+
+
 class CallPlan(ProposalBase):
     version: Literal["xian-wallet-call-v1"] = "xian-wallet-call-v1"
     contract: Contract
@@ -171,12 +209,8 @@ class CallPlan(ProposalBase):
 
     @field_validator("kwargs")
     @classmethod
-    def validate_kwargs(cls, kwargs):
-        check_exact_numbers(kwargs)
-        wire = normalize_transaction_payload({"kwargs": kwargs})["kwargs"]
-        if len(canonical_json(wire).encode()) > 10_000:
-            raise ValueError("transaction arguments exceed 10 KiB")
-        return wire
+    def validate_kwargs(cls, kwargs, info: ValidationInfo):
+        return exact_call_kwargs(info.data.get("contract"), info.data.get("function"), kwargs)
 
     @property
     def payload(self) -> dict:
@@ -195,6 +229,28 @@ class CallPlan(ProposalBase):
         return f"Xian wallet contract approval v1\n{self.proposal_id}"
 
 
+class PrivatePlan(CallPlan):
+    """The proposal ID binds the externally supplied genesis pool identifier."""
+
+    version: Literal["xian-wallet-matrict-v1"] = "xian-wallet-matrict-v1"
+    pool_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+    @model_validator(mode="after")
+    def check_pool(self):
+        if not native_pool_call(self.contract, self.function, self.kwargs):
+            raise ValueError("expected a native private XIAN record")
+        if len(canonical_json(self.payload).encode()) > MAX_PRIVATE_PAYLOAD:
+            raise ValueError("canonical native pool payload exceeds the hybrid signing limit")
+        return self
+
+    @cached_property
+    def public_record(self):
+        from .matrict import inspect_record
+
+        scope = {"chain_id": self.network.chain_id, "pool": self.contract, "pool_id": self.pool_id}
+        return inspect_record(scope, self.function, self.kwargs["record"])
+
+
 class UnsignedPayload(Document):
     chain_id: str
     sender: Address
@@ -205,7 +261,7 @@ class UnsignedPayload(Document):
     chi_supplied: UInt
 
 
-Proposal = Plan | CallPlan
+Proposal = Plan | CallPlan | PrivatePlan
 PROPOSAL = TypeAdapter(Annotated[Proposal, Field(discriminator="version")])
 
 
@@ -220,12 +276,20 @@ def check_exact_numbers(value) -> None:
             check_exact_numbers(child)
 
 
+def parse_proposal(raw: bytes) -> Proposal:
+    if len(raw) > MAX_PROPOSAL_FILE:
+        raise WalletError("invalid_document", "The wallet proposal exceeds the private pool limit.")
+    plan = PROPOSAL.validate_json(raw)
+    if len(raw) > 16_384 and not (
+        isinstance(plan, CallPlan) and native_pool_call(plan.contract, plan.function, plan.kwargs)
+    ):
+        raise WalletError("invalid_document", "The wallet proposal exceeds 16 KiB.")
+    return plan
+
+
 def read_proposal(path) -> Proposal:
     with path.open("rb") as stream:
-        raw = stream.read(16_385)
-    if len(raw) > 16_384:
-        raise WalletError("invalid_document", "The wallet proposal exceeds 16 KiB.")
-    return PROPOSAL.validate_json(raw)
+        return parse_proposal(stream.read(MAX_PROPOSAL_FILE + 1))
 
 
 def read_arguments(path) -> dict:
@@ -302,6 +366,10 @@ def sign_plan(
     plan: Proposal, wallet: Wallet, now: int, *, authority: AccountAuthority | None = None
 ) -> Approval:
     plan.require_unexpired(now)
+    if isinstance(plan, PrivatePlan):
+        _ = plan.public_record
+    elif isinstance(plan, CallPlan) and native_pool_call(plan.contract, plan.function, plan.kwargs):
+        raise WalletError("pool_scope_required", "Prepare native pool calls with shielded prepare.")
     if wallet.public_key != plan.sender:
         raise WalletError("wrong_signer", "The signing key does not match the sender.")
     if authority is not None:

@@ -1,329 +1,270 @@
-"""Encrypted shielded snapshots and local SDK proof generation."""
+"""Owner-local private XIAN and isolated historical note recovery."""
 
 import asyncio
+import re
 from pathlib import Path
 from typing import Annotated, Literal
 
 import typer
-from nacl import pwhash, utils
-from nacl.exceptions import CryptoError
-from pydantic import StringConstraints
 
 from .accounts_cli import PasswordFile, password_for
 from .chain import prepare_call
 from .chain_apps import owner_review, save_proposal
-from .domain import Contract, Document, Network, WalletError
-from .files import load_document, write_new
+from .domain import NATIVE_POOL, WalletError, exact_call_kwargs, native_pool_call
+from .files import write_new
+from .matrict import execute, inspect_record, locked_backup, save_backup
+from .matrict_history import finalized_history, pool_scope
 from .profiles import resolve_address
-from .vault import account_box, secret_file
+from .shielded_archive import archive
 
-shielded = typer.Typer(
-    no_args_is_help=True, help="Manage encrypted shielded notes and prepare local proofs."
-)
-
-
-class ShieldedScope(Document):
-    version: Literal["xian-wallet-shielded-v1"] = "xian-wallet-shielded-v1"
-    contract: Contract
-    network: Network
+shielded = typer.Typer(no_args_is_help=True, help="Manage private XIAN on the selected network.")
+shielded.add_typer(archive, name="archive")
+Out = Annotated[Path, typer.Option(help="Write a new file without replacing an existing one.")]
+Atoms = Annotated[str, typer.Option(help="Integer XIAN atoms. 100,000,000 atoms equal one XIAN.")]
 
 
-class Snapshot(Document):
-    scope: ShieldedScope
-    salt: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
-    ciphertext: str
+async def active_scope(node):
+    return pool_scope(await node.matrict_page("/matrict/status"), await node.identity())
 
 
-class Recipient(Document):
-    contract: Contract
-    network: Network
-    owner_public: str
-    viewing_public_key: str
-
-
-def toolkit():
-    try:
-        import xian_zk
-    except ImportError as exc:
-        raise WalletError("shielded_unavailable", "Install the wallet's shielded extra.") from exc
-    return xian_zk
-
-
-def read_snapshot(path: Path, password: str):
-    with path.open("rb") as stream:
-        data = stream.read(8 * 1024 * 1024 + 1)
-    if len(data) > 8 * 1024 * 1024:
-        raise WalletError("snapshot_too_large", "The shielded snapshot exceeds 8 MiB.")
-    snapshot = Snapshot.model_validate_json(data)
-    try:
-        box = account_box(password, bytes.fromhex(snapshot.salt))
-        plaintext = box.decrypt(
-            bytes.fromhex(snapshot.ciphertext), snapshot.scope.model_dump_json().encode()
+def encrypted_result(reply):
+    backup = reply.get("backup")
+    if (
+        not isinstance(backup, dict)
+        or set(backup) != {"format", "salt", "nonce", "ciphertext"}
+        or backup.get("format") != "xian-matrict-wallet-v1"
+        or not all(
+            isinstance(backup[k], str) and backup[k] for k in ("salt", "nonce", "ciphertext")
         )
-        wallet = toolkit().ShieldedWallet.from_json(plaintext.decode())
-    except (CryptoError, ValueError, KeyError) as exc:
-        raise WalletError("vault_locked", "The password or shielded snapshot is invalid.") from exc
-    if wallet.asset_id != toolkit().asset_id_for_contract(snapshot.scope.contract):
-        raise WalletError("asset_mismatch", "The shielded snapshot belongs to a different asset.")
-    return snapshot.scope, wallet
+    ):
+        raise WalletError(
+            "invalid_backup", "The local engine returned no recognized encrypted backup."
+        )
+    return backup
 
 
-def write_snapshot(path: Path, scope: ShieldedScope, wallet, password: str) -> None:
+def public_invoice(path):
+    with path.open("rb") as f:
+        data = f.read(32_769)
+    if len(data) > 32_768:
+        raise WalletError("invalid_invoice", "The native XIAN invoice is too large.")
+    try:
+        invoice = data.rstrip(b"\r\n").decode("ascii")
+    except UnicodeError as exc:
+        raise WalletError("invalid_invoice", "Invalid native XIAN invoice.") from exc
+    if not invoice.startswith("xmi1:") or any(c.isspace() for c in invoice):
+        raise WalletError("invalid_invoice", "Expected a one-time xmi1 invoice.")
+    return invoice
+
+
+@shielded.command()
+def create(ctx: typer.Context, out: Out, password_file: PasswordFile = None):
+    """Create an encrypted wallet for the selected chain and native pool."""
+    password = password_for(ctx, password_file, confirm=True)
     if len(password) < 12:
         raise WalletError("weak_password", "Use a vault password of at least 12 characters.")
-    salt = utils.random(pwhash.argon2id.SALTBYTES)
-    ciphertext = account_box(password, salt).encrypt(
-        wallet.to_json().encode(), scope.model_dump_json().encode()
-    )
-    snapshot = Snapshot(scope=scope, salt=salt.hex(), ciphertext=bytes(ciphertext).hex())
-    data = snapshot.model_dump_json()
-    if len(data) > 8 * 1024 * 1024:
-        raise WalletError("snapshot_too_large", "The shielded snapshot exceeds 8 MiB.")
-    write_new(path, data + "\n")
-
-
-def receive_data(scope: ShieldedScope, wallet) -> Recipient:
-    return Recipient(
-        contract=scope.contract,
-        network=scope.network,
-        owner_public=wallet.owner_public,
-        viewing_public_key=wallet.viewing_public_key,
-    )
+    scope = asyncio.run(active_scope(ctx.obj.node()))
+    save_backup(out, encrypted_result(execute("create", scope, password)), replace=False)
+    ctx.obj.emit({"backup_file": str(out), "scope": scope})
 
 
 @shielded.command()
-def create(
-    ctx: typer.Context,
-    contract: str,
-    out: Annotated[Path, typer.Option()],
-    password_file: PasswordFile = None,
-    seed_file: Annotated[Path | None, typer.Option()] = None,
-) -> None:
-    """Create or recover a shielded account and write an encrypted snapshot."""
-    zk = toolkit()
-    scope = ShieldedScope(contract=contract, network=asyncio.run(ctx.obj.node().identity()))
-    asset = zk.asset_id_for_contract(contract)
-    if seed_file:
-        wallet = zk.ShieldedWallet.from_seed_json(secret_file(seed_file, "shielded seed"))
-    else:
-        wallet = zk.ShieldedWallet.generate(asset)
-    if wallet.asset_id != asset:
-        raise WalletError("asset_mismatch", "The shielded seed belongs to a different asset.")
-    write_snapshot(out, scope, wallet, password_for(ctx, password_file, confirm=True))
-    ctx.obj.emit(receive_data(scope, wallet).model_dump())
+def restore(ctx: typer.Context, backup: Path, out: Out, password_file: PasswordFile = None):
+    """Check an encrypted backup against the selected pool and save an independent copy."""
+    scope = asyncio.run(active_scope(ctx.obj.node()))
+    with locked_backup(backup) as old:
+        reply = execute("restore", scope, password_for(ctx, password_file), backup=old)
+        save_backup(out, encrypted_result(reply), replace=False)
+    ctx.obj.emit({"backup_file": str(out), "scope": scope, "sync_required": True})
 
 
 @shielded.command()
-def receive(
-    ctx: typer.Context,
-    snapshot: Path,
-    out: Annotated[Path, typer.Option()],
-    password_file: PasswordFile = None,
-) -> None:
-    """Export the public receiving keys for this shielded account."""
-    scope, wallet = read_snapshot(snapshot, password_for(ctx, password_file))
-    data = receive_data(scope, wallet)
-    write_new(out, data.model_dump_json(indent=2) + "\n")
-    ctx.obj.emit(data.model_dump())
+def invoice(ctx: typer.Context, backup: Path, out: Out, password_file: PasswordFile = None):
+    """Issue a single-use public receiving invoice."""
+    scope = asyncio.run(active_scope(ctx.obj.node()))
+    with locked_backup(backup) as old:
+        reply = execute("invoice", scope, password_for(ctx, password_file), backup=old)
+        value = reply.get("invoice")
+        if not isinstance(value, str) or not value.startswith("xmi1:"):
+            raise WalletError(
+                "invalid_invoice", "No one-time invoice returned by the local engine."
+            )
+        save_backup(backup, encrypted_result(reply), replace=True)
+        write_new(out, value + "\n")
+    ctx.obj.emit({"invoice_file": str(out), "scope": scope})
 
 
-@shielded.command("export-recovery")
-def export_recovery(
-    ctx: typer.Context,
-    snapshot: Path,
-    out: Annotated[Path, typer.Option()],
-    password_file: PasswordFile = None,
-) -> None:
-    """Write a private shielded recovery seed to an owner-only file."""
-    scope, wallet = read_snapshot(snapshot, password_for(ctx, password_file))
-    write_new(out, wallet.export_seed_json() + "\n")
-    ctx.obj.emit({"contract": scope.contract, "recovery_file": str(out)})
-
-
-async def check_scope(node, scope: ShieldedScope) -> None:
-    if await node.identity() != scope.network:
-        raise WalletError("network_mismatch", "The shielded wallet is for a different network.")
-
-
-async def index_records(node, scope: ShieldedScope, wallet) -> None:
-    """Use contract-scoped BDS events and get payloads only from matching transaction outputs."""
-    await check_scope(node, scope)
-    async with node.client as client:
-        status = await client.get_bds_status()
-        if status.indexed_height is None:
-            raise WalletError("indexer_unavailable", "Shielded sync needs a BDS index.")
-        await sync_pages(client, scope.contract, wallet)
-        spent = []
-        for note in wallet.spendable_notes():
-            if await client.call(
-                scope.contract, "is_nullifier_spent", {"nullifier": note.nullifier}
-            ):
-                spent.append(note.nullifier)
-        wallet.apply_spent_nullifiers(spent)
-
-
-async def sync_pages(client, contract: str, wallet) -> None:
-    page_size = 100
-    while True:
-        events = await client.list_events(
-            contract,
-            "ShieldedOutputsCommitted",
-            limit=page_size,
-            after_id=wallet.last_output_event_id or 0,
+def atom_count(value, *, zero=False):
+    if (
+        not re.fullmatch(r"0|[1-9][0-9]{0,18}", value)
+        or int(value) > 2**63 - 1
+        or (value == "0" and not zero)
+    ):
+        raise WalletError(
+            "invalid_amount", "Enter an integer atomic XIAN amount within the native pool range."
         )
-        if not events:
-            return
-        for event in events:
-            if event.id is None or event.id <= (wallet.last_output_event_id or 0):
-                raise WalletError(
-                    "invalid_shielded_index", "The shielded event cursor did not advance."
-                )
-            data = event.data or {}
-            commitments = data["commitments_blob"].split("|")
-            start = int(data["note_index_start"])
-            receipt = await client.get_tx(event.tx_hash)
-            call = (receipt.transaction or {}).get("payload", {}).get("kwargs", {})
-            payloads = dict(
-                zip(call.get("output_commitments", []), call.get("output_payloads") or [])
-            )
-            wallet.sync_records(
-                [
-                    {
-                        "index": start + index,
-                        "commitment": commitment,
-                        "payload": payloads.get(commitment),
-                    }
-                    for index, commitment in enumerate(commitments)
-                    if commitment
-                ]
-            )
-            wallet.last_output_event_id = event.id
-        if len(events) < page_size:
-            return
+    return int(value)
 
 
-@shielded.command()
-def sync(
-    ctx: typer.Context,
-    snapshot: Path,
-    out: Annotated[Path, typer.Option()],
-    password_file: PasswordFile = None,
-) -> None:
-    """Update note history and save a fresh encrypted snapshot."""
+def xian_value(value):
+    whole, fraction = divmod(int(value), 100_000_000)
+    return f"{whole}.{fraction:08d}".rstrip("0").rstrip(".") if fraction else str(whole)
+
+
+def scan(ctx, backup, password_file):
     password = password_for(ctx, password_file)
-    scope, wallet = read_snapshot(snapshot, password)
-    asyncio.run(index_records(ctx.obj.node(), scope, wallet))
-    write_snapshot(out, scope, wallet, password)
+
+    async def read():
+        node = ctx.obj.node()
+        return await finalized_history(node, await node.identity())
+
+    scope, history = asyncio.run(read())
+    with locked_backup(backup) as old:
+        reply = execute("sync", scope, password, backup=old, history=history)
+        value = reply.get("balance")
+        if not isinstance(value, str):
+            raise WalletError(
+                "invalid_balance", "The local engine returned no verified private balance."
+            )
+        atom_count(value, zero=True)
+        save_backup(backup, encrypted_result(reply), replace=True)
     ctx.obj.emit(
         {
-            "contract": scope.contract,
-            "amount": str(sum(note.amount for note in wallet.spendable_notes())),
-            "scanned_outputs": wallet.last_scanned_index,
-            "snapshot": str(out),
+            "height": history["height"],
+            "block_hash": history["block_hash"],
+            "scope": scope,
+            "balance_atoms": value,
+            "balance_xian": xian_value(value),
+            "note_count": reply.get("note_count"),
         }
     )
 
 
-def build_proof_call(zk, wallet, scope, action, amount, recipient, root_data, bundle):
-    if (
-        wallet.current_root() != root_data["root"]
-        or len(wallet.commitments()) != root_data["note_count"]
+@shielded.command()
+def sync(ctx: typer.Context, backup: Path, password_file: PasswordFile = None):
+    """Scan all finalized notes and serials and update the encrypted backup."""
+    scan(ctx, backup, password_file)
+
+
+@shielded.command()
+def balance(ctx: typer.Context, backup: Path, password_file: PasswordFile = None):
+    """Refresh and show the private balance at a verified block."""
+    scan(ctx, backup, password_file)
+
+
+@shielded.command()
+def allowance(
+    ctx: typer.Context, sender: Annotated[str, typer.Option("--from")], amount: Atoms, out: Out
+):
+    """Prepare an exact public currency allowance for a deposit. Zero revokes it."""
+    atom_count(amount, zero=True)
+
+    async def draft():
+        node = ctx.obj.node()
+        await active_scope(node)
+        return await prepare_call(
+            node,
+            resolve_address(ctx, sender),
+            "currency",
+            "approve",
+            {"amount": {"__fixed__": xian_value(amount)}, "to": NATIVE_POOL},
+            None,
+            300,
+        )
+
+    save_proposal(ctx, asyncio.run(draft()), out)
+
+
+def reviewed_kwargs(scope, call, operation, amount, target):
+    if not isinstance(call, dict) or call.get("function") != operation:
+        raise WalletError("unexpected_call", "The engine returned a different operation.")
+    kwargs = call.get("kwargs")
+    if not isinstance(kwargs, dict) or not native_pool_call(
+        call.get("contract"), operation, kwargs
     ):
-        raise WalletError(
-            "shielded_not_synced", "Sync the shielded wallet to the node's current note root."
-        )
-    prover = zk.ShieldedNoteProver(bundle.read_text(encoding="utf-8"))
-    if prover.bundle["contract_name"] != scope.contract:
-        raise WalletError("bundle_mismatch", "The proving bundle is for a different contract.")
-    plan, proof = prove_operation(prover, wallet, scope, action, amount, recipient, zk)
-    args = {
-        "old_root": proof.old_root,
-        "proof_hex": proof.proof_hex,
-        "output_commitments": proof.output_commitments,
-        "output_payloads": plan.output_payloads,
-    }
-    if action != "deposit":
-        args["input_nullifiers"] = proof.input_nullifiers
-    if action != "transfer":
-        args["amount"] = amount
-    if action == "withdraw":
-        args["to"] = recipient
+        raise WalletError("unexpected_call", "The engine returned a different private pool call.")
+    args = exact_call_kwargs(NATIVE_POOL, operation, kwargs)
+    public = inspect_record(scope, operation, args["record"])
+    if operation != "pay" and public["amount_atoms"] != amount:
+        raise WalletError("unexpected_call", "The public amount differs from the reviewed amount.")
+    if operation == "withdraw" and public["withdraw_to"] != target:
+        raise WalletError("unexpected_call", "The public withdrawal destination changed.")
     return args
-
-
-def prove_operation(prover, wallet, scope, action, amount, recipient, zk):
-    if action == "deposit":
-        plan = wallet.build_deposit(amount=amount)
-        return plan, prover.prove_deposit(plan.request)
-    if action == "withdraw":
-        plan = wallet.build_withdraw(amount=amount, recipient=recipient)
-        return plan, prover.prove_withdraw(plan.request)
-    target = load_document(Path(recipient), Recipient)
-    if target.network != scope.network or target.contract != scope.contract:
-        raise WalletError(
-            "recipient_mismatch", "The recipient belongs to a different shielded asset."
-        )
-    plan = wallet.build_transfer(
-        amount=amount,
-        recipient=zk.ShieldedRecipient(
-            owner_public=target.owner_public,
-            viewing_public_key=target.viewing_public_key,
-        ),
-    )
-    return plan, prover.prove_transfer(plan.request)
 
 
 @shielded.command()
 def prepare(
     ctx: typer.Context,
     action: Literal["deposit", "transfer", "withdraw"],
-    snapshot: Path,
+    backup: Path,
     sender: Annotated[str, typer.Option("--from")],
-    amount: Annotated[int, typer.Option(min=1, max=2**53 - 1)],
-    bundle: Annotated[Path, typer.Option()],
-    out: Annotated[Path, typer.Option()],
-    recipient: Annotated[str | None, typer.Option("--to")] = None,
+    amount: Atoms,
+    out: Out,
+    recipient: Annotated[
+        str | None, typer.Option("--to", help="Invoice file or public withdrawal account.")
+    ] = None,
     password_file: PasswordFile = None,
     yes: bool = False,
-) -> None:
-    """Review the private details, prove locally and prepare a public transaction."""
-    zk = toolkit()
-    scope, wallet = read_snapshot(snapshot, password_for(ctx, password_file))
+):
+    """Prove locally, simulate the public record, and save it for normal approval and submission."""
+    atom_count(amount, zero=action == "deposit")
+    if action != "deposit" and not recipient:
+        raise WalletError("recipient_required", "Provide a recipient with --to.")
     address = resolve_address(ctx, sender)
-    target = (
-        resolve_address(ctx, recipient, "contact")
-        if action == "withdraw" and recipient
-        else recipient
-    )
-    if action != "deposit" and not target:
-        raise WalletError(
-            "recipient_required", "Provide the recipient address or shielded recipient file."
+    target = None
+    if recipient:
+        target = (
+            resolve_address(ctx, recipient, "contact")
+            if action == "withdraw"
+            else public_invoice(Path(recipient))
         )
-    details = {
-        "action": action,
-        "amount": str(amount),
-        "network": scope.network.chain_id,
-        "contract": scope.contract,
-        "recipient": target,
-        "submitter": address,
-    }
-    if action == "transfer":
-        note_recipient = load_document(Path(target), Recipient)
-        details.update(
-            owner_public=note_recipient.owner_public,
-            viewing_public_key=note_recipient.viewing_public_key,
-        )
-    owner_review(ctx, details, yes, "Prepare this shielded movement?")
+    password = password_for(ctx, password_file)
 
     async def draft():
         node = ctx.obj.node()
-        await check_scope(node, scope)
-        root = await node.call(scope.contract, "get_tree_state", {})
-        args = await asyncio.to_thread(
-            build_proof_call, zk, wallet, scope, action, amount, target, root, bundle
+        network = await node.identity()
+        scope, history = await finalized_history(node, network)
+        owner_review(
+            ctx,
+            {
+                "action": action,
+                "amount_atoms": amount,
+                "amount_xian": xian_value(amount),
+                "recipient": target or "this private wallet",
+                "scope": scope,
+                "submitter": address,
+                "height": history["height"],
+            },
+            yes,
+            "Prepare this private XIAN movement?",
         )
-        return await prepare_call(
-            node, address, scope.contract, f"{action}_shielded", args, None, 300
+        fields = {"amount": amount, "history": history}
+        if target is not None:
+            fields["recipient"] = target
+        operation = "pay" if action == "transfer" else action
+        with locked_backup(backup) as old:
+            result = execute(action, scope, password, backup=old, **fields)
+            args = reviewed_kwargs(scope, result.get("transaction"), operation, amount, target)
+            save_backup(backup, encrypted_result(result), replace=True)
+        plan = await prepare_call(
+            node, address, NATIVE_POOL, operation, args, None, 300, pool_id=scope["pool_id"]
         )
+        if plan.network != network:
+            raise WalletError(
+                "network_mismatch", "The network changed during private XIAN preparation."
+            )
+        return plan
 
-    save_proposal(ctx, asyncio.run(draft()), out)
+    plan = asyncio.run(draft())
+    write_new(out, plan.model_dump_json() + "\n")
+    ctx.obj.emit(
+        {
+            "proposal_file": str(out),
+            "proposal_id": plan.proposal_id,
+            "operation": plan.function,
+            "sender": address,
+            "pool_id": plan.pool_id,
+            "chi_limit": plan.chi_limit,
+            **plan.public_record,
+        }
+    )

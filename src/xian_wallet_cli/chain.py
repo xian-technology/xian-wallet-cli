@@ -1,5 +1,7 @@
 """Xian RPC and the prepare, submit, and receipt workflow."""
 
+import base64
+import json
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -10,9 +12,11 @@ from xian_py.exception import TransportError, TxNotFoundError, TxTimeoutError
 from xian_py.models import TransactionReceipt
 from xian_py.transaction import (
     PreparedTransaction,
+    abci_query_async,
     broadcast_tx_wait_async,
     get_block_async,
     get_nonce_async,
+    request_json_async,
     simulate_tx_async,
 )
 from xian_py.xian_async import XianAsync
@@ -28,10 +32,12 @@ from .domain import (
     Function,
     Network,
     Plan,
+    PrivatePlan,
     Proposal,
     UnsignedPayload,
     WalletError,
     exact_amount,
+    exact_call_kwargs,
     transfer_call,
     verify_approval,
 )
@@ -116,6 +122,29 @@ class Rpc:
         if self.expected is not None and observed != self.expected:
             raise WalletError("network_mismatch", "RPC does not match the saved network identity.")
         return observed
+
+    async def matrict_page(self, path: str) -> dict:
+        async with self.client as client:
+            data = await abci_query_async(self.url, path, session=client.session)
+        response = data["result"]["response"]
+        try:
+            page = json.loads(base64.b64decode(response["value"], validate=True))
+            if not isinstance(page, dict) or str(page.get("height")) != str(response["height"]):
+                raise ValueError
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WalletError(
+                "invalid_pool_history", "The node returned an invalid pool page."
+            ) from exc
+        return page
+
+    async def matrict_commit(self, height: int) -> dict:
+        async with self.client as client:
+            reply = await request_json_async(
+                "GET", f"{self.url}/commit?height={height}", session=client.session
+            )
+        if "error" in reply:
+            return {}
+        return reply.get("result", {}).get("signed_header", {})
 
     async def balance(self, address: str, contract: str = "currency") -> str:
         if self.expected is not None:
@@ -239,15 +268,20 @@ async def prepare_call(
     kwargs: dict,
     chi_limit: int | None,
     ttl: int,
+    *,
+    pool_id: str | None = None,
 ) -> CallPlan:
     sender = _ADDRESS.validate_python(sender.strip().lower())
     contract = TypeAdapter(Contract).validate_python(contract)
     function = TypeAdapter(Function).validate_python(function)
-    kwargs = CallPlan.validate_kwargs(kwargs)
+    kwargs = exact_call_kwargs(contract, function, kwargs)
     network = await rpc.identity()
     nonce = await rpc.nonce(sender)
     call = dict(sender=sender, nonce=nonce, contract=contract, function=function, kwargs=kwargs)
-    return CallPlan(network=network, **call, **await estimate_limits(rpc, call, chi_limit, ttl))
+    fields = {**call, **await estimate_limits(rpc, call, chi_limit, ttl)}
+    if pool_id is not None:
+        return PrivatePlan(network=network, pool_id=pool_id, **fields)
+    return CallPlan(network=network, **fields)
 
 
 async def prepare_payload(rpc: TransferNetwork, payload: UnsignedPayload) -> CallPlan:

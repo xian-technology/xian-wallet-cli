@@ -16,7 +16,14 @@ from pydantic import ValidationError
 from .accounts_cli import PasswordFile, password_for
 from .activity import Journal
 from .chain import now
-from .domain import PROPOSAL, Approval, WalletError, exact_amount, read_proposal
+from .domain import (
+    MAX_PROPOSAL_FILE,
+    Approval,
+    WalletError,
+    exact_amount,
+    parse_proposal,
+    read_proposal,
+)
 from .files import write_new
 from .permissions import Grant, Request, authorize, decide, enqueue, mint_capability
 from .presentation import ReviewApp, preview_data
@@ -180,7 +187,7 @@ def agent_app(store, request_token: str, password: str | None) -> web.Applicatio
 
     async def submit_request(request):
         require_request_token(request)
-        draft = PROPOSAL.validate_json(await request.read())
+        draft = parse_proposal(await request.read())
         return web.json_response(request_data(await asyncio.to_thread(enqueue, store, draft)))
 
     async def get_request(request):
@@ -192,7 +199,7 @@ def agent_app(store, request_token: str, password: str | None) -> web.Applicatio
         token = bearer(request)
         if password is None:
             raise WalletError("vault_locked", "Grant signing is disabled on this service.")
-        proposal = PROPOSAL.validate_json(await request.read())
+        proposal = parse_proposal(await request.read())
         proof = await asyncio.to_thread(
             authorize,
             store,
@@ -204,7 +211,9 @@ def agent_app(store, request_token: str, password: str | None) -> web.Applicatio
         await asyncio.to_thread(Journal(store).record, proposal, proof)
         return web.json_response({"approval": proof.model_dump()})
 
-    application = web.Application(middlewares=[wallet_errors], client_max_size=16_384)
+    application = web.Application(
+        middlewares=[wallet_errors], client_max_size=MAX_PROPOSAL_FILE + 1
+    )
     application.add_routes(
         [
             web.post("/requests", submit_request),
