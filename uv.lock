@@ -839,11 +839,6 @@ dependencies = [
     { name = "yarl" },
 ]
 
-[package.optional-dependencies]
-legacy-archive = [
-    { name = "xian-tech-zk", extra = ["pq-delivery"] },
-]
-
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
@@ -863,29 +858,14 @@ requires-dist = [
     { name = "xian-tech-accounts", extras = ["hybrid"], specifier = ">=0.2.0,<0.3" },
     { name = "xian-tech-py", extras = ["hd", "hybrid"], git = "https://github.com/xian-technology/xian-py.git?rev=789d419751148782e507da3d5fdcfdc36f09b342" },
     { name = "xian-tech-runtime-types", specifier = ">=0.1.6,<0.2" },
-    { name = "xian-tech-zk", extras = ["pq-delivery"], marker = "extra == 'legacy-archive'", git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-zk&rev=15c7e94e6aa2255459cce3509b82fc73fec463ea" },
     { name = "yarl", specifier = ">=1.20,<2" },
 ]
-provides-extras = ["legacy-archive"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=9,<10" },
     { name = "pytest-cov", specifier = ">=7,<8" },
     { name = "ruff", specifier = ">=0.15,<0.16" },
-]
-
-[[package]]
-name = "xian-tech-zk"
-version = "0.2.2"
-source = { git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-zk&rev=15c7e94e6aa2255459cce3509b82fc73fec463ea#15c7e94e6aa2255459cce3509b82fc73fec463ea" }
-dependencies = [
-    { name = "pynacl" },
-]
-
-[package.optional-dependencies]
-pq-delivery = [
-    { name = "cryptography" },
 ]
 
 [[package]]

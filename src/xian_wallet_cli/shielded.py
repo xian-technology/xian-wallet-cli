@@ -1,4 +1,4 @@
-"""Owner-local private XIAN and isolated historical note recovery."""
+"""Owner-local private XIAN."""
 
 import asyncio
 import re
@@ -15,10 +15,8 @@ from .files import write_new
 from .matrict import execute, inspect_record, locked_backup, save_backup
 from .matrict_history import finalized_history, pool_scope
 from .profiles import resolve_address
-from .shielded_archive import archive
 
 shielded = typer.Typer(no_args_is_help=True, help="Manage private XIAN on the selected network.")
-shielded.add_typer(archive, name="archive")
 Out = Annotated[Path, typer.Option(help="Write a new file without replacing an existing one.")]
 Atoms = Annotated[str, typer.Option(help="Integer XIAN atoms. 100,000,000 atoms equal one XIAN.")]
 MAX_NOTE_ATOMS = 2**63 - 1

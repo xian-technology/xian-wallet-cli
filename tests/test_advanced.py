@@ -1,5 +1,4 @@
 import asyncio
-import json
 
 import pytest
 from xian_py.wallet import Wallet
@@ -74,77 +73,3 @@ def test_swap_quote_minimum_and_fee_on_transfer_guard():
     assert minimum_output(quote["quoted_output"], 100) == "3.110176727053895306078016949446"
     with pytest.raises(WalletError, match="standard transfer"):
         asyncio.run(swap_quote(Node(True), "currency", "con_token", "1.5", SENDER.public_key))
-
-
-def test_shielded_recovery_snapshot_uses_real_sdk_without_exposing_seed(tmp_path):
-    zk = pytest.importorskip("xian_zk")
-    from xian_wallet_cli.shielded_archive import ShieldedScope, read_snapshot, write_snapshot
-
-    scope = ShieldedScope(contract="con_demo", network=NET)
-    asset = zk.asset_id_for_contract(scope.contract)
-    original = zk.ShieldedWallet.generate(asset)
-    encrypted = tmp_path / "encrypted.json"
-    write_snapshot(encrypted, scope, original, "private test password")
-    assert original.owner_secret not in encrypted.read_text()
-    assert original.viewing_private_key not in encrypted.read_text()
-    checked, restored = read_snapshot(encrypted, "private test password")
-    assert checked == scope
-    assert restored.owner_public == original.owner_public
-    with pytest.raises(WalletError, match="password"):
-        read_snapshot(encrypted, "wrong password")
-    tampered = json.loads(encrypted.read_text())
-    tampered["scope"]["network"]["chain_id"] = "wrong-chain"
-    encrypted.write_text(json.dumps(tampered))
-    with pytest.raises(WalletError, match="password"):
-        read_snapshot(encrypted, "private test password")
-
-
-def test_archived_mlkem_snapshot_is_bound_to_its_native_chain(tmp_path):
-    zk = pytest.importorskip("xian_zk")
-    from xian_wallet_cli.shielded_archive import ShieldedScope, read_snapshot, write_snapshot
-
-    scope = ShieldedScope(contract="con_demo", network=NET)
-    asset = zk.asset_id_for_contract(scope.contract)
-    wallet = zk.ShieldedWallet.generate_pq(asset_id=asset, chain_id=NET.chain_id)
-    original = tmp_path / "original.json"
-    write_snapshot(original, scope, wallet, "private test password")
-    _, restored = read_snapshot(original, "private test password")
-    assert restored.export_seed_json() == wallet.export_seed_json()
-    wrong = scope.model_copy(update={"network": NET.model_copy(update={"chain_id": "other"})})
-    with pytest.raises(WalletError, match="different network"):
-        write_snapshot(tmp_path / "wrong.json", wrong, wallet, "private test password")
-
-
-def test_archived_mlkem_scan_uses_receipt_output_slots():
-    from types import SimpleNamespace
-
-    zk = pytest.importorskip("xian_zk")
-    from xian_wallet_cli.shielded_archive import sync_pages
-
-    asset = zk.asset_id_for_contract("con_demo")
-    wallet = zk.ShieldedWallet.generate_pq(asset_id=asset, chain_id=NET.chain_id)
-    deposit = wallet.build_deposit(amount=10, output_amounts=[4, 6])
-    keys = [o.commitment(asset) for o in deposit.request.outputs]
-    event = SimpleNamespace(
-        id=1, tx_hash="fixture", data={"commitments_blob": "|".join(keys), "note_index_start": 0}
-    )
-
-    class History:
-        async def list_events(self, *args, **kwargs):
-            return [event]
-
-        async def get_tx(self, tx_hash):
-            return SimpleNamespace(
-                transaction={
-                    "payload": {
-                        "kwargs": {
-                            "output_commitments": keys,
-                            "output_payloads": deposit.output_payloads,
-                        }
-                    }
-                }
-            )
-
-    restored = zk.ShieldedWallet.from_seed_json(wallet.export_seed_json())
-    asyncio.run(sync_pages(History(), "con_demo", restored))
-    assert sorted(note.amount for note in restored.spendable_notes()) == [4, 6]

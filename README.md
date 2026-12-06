@@ -25,7 +25,7 @@ export PATH="$HOME/xian-matrict-sdk/node_modules/.bin:$PATH"
 ```
 
 The owner's verifying node must serve an enabled MatRiCT+ pool.
-[Private XIAN and historical recovery](docs/WALLET.md#private-xian)
+[Private XIAN recovery](docs/WALLET.md#private-xian)
 If uv reports that its executable directory is outside `PATH`, run
 `uv tool update-shell` and open a fresh terminal.
 
@@ -125,9 +125,9 @@ the competing transactions is finalized.
 From a source checkout, use `uv run xian-wallet --help` to run the CLI.
 
 ```sh
-uv run --extra legacy-archive ruff check
-uv run --extra legacy-archive ruff format --check
-uv run --extra legacy-archive pytest
+uv run ruff check
+uv run ruff format --check
+uv run pytest
 node --test tests/walletconnect.test.mjs
 ```
 

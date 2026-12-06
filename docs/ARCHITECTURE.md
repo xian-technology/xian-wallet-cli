@@ -51,8 +51,7 @@ reads immutable note and serial prefixes from a trusted validating node and
 checks the sampled root against a committed header. The wallet serializes owner
 updates through a sibling file lock and atomically publishes the encrypted
 backup before exposing invoices or records. Native proposals have their own
-version and bind the genesis pool ID in the approval. Historical snapshots use
-the optional archive reader.
+version and bind the genesis pool ID in the approval.
 The optional WalletConnect sidecar validates session scope and invokes
 the same CLI review and signer for each write.
 

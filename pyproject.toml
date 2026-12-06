@@ -32,11 +32,6 @@ Issues = "https://github.com/xian-technology/xian-wallet-cli/issues"
 [project.scripts]
 xian-wallet = "xian_wallet_cli.cli:app"
 
-[project.optional-dependencies]
-legacy-archive = [
-    "xian-tech-zk[pq-delivery]>=0.2.2,<0.3",
-]
-
 [dependency-groups]
 dev = ["pytest>=9,<10", "pytest-cov>=7,<8", "ruff>=0.15,<0.16"]
 
@@ -66,4 +61,3 @@ override-dependencies = [
 
 [tool.uv.sources]
 xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "789d419751148782e507da3d5fdcfdc36f09b342" }
-xian-tech-zk = { git = "https://github.com/xian-technology/xian-contracting.git", rev = "15c7e94e6aa2255459cce3509b82fc73fec463ea", subdirectory = "packages/xian-zk" }

@@ -33,7 +33,7 @@ jobs:
         run: uvx --from uv==0.13.10 uv audit --frozen
 
       - name: Install locked dependencies
-        run: uv sync --locked --extra legacy-archive
+        run: uv sync --locked
 
       - name: Audit WalletConnect npm dependencies
         working-directory: src/xian_wallet_cli/walletconnect
@@ -49,13 +49,13 @@ jobs:
 
       - name: Check lint and formatting
         run: |
-          uv run --locked --extra legacy-archive ruff check
-          uv run --locked --extra legacy-archive ruff format --check
+          uv run --locked ruff check
+          uv run --locked ruff format --check
 
       - name: Run Python tests
         env:
           XIAN_REQUIRE_MATRICT_ENGINE: "1"
-        run: uv run --locked --extra legacy-archive pytest
+        run: uv run --locked pytest
 
       - name: Run WalletConnect tests
         run: node --test tests/walletconnect.test.mjs

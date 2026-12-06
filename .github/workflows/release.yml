@@ -35,7 +35,7 @@ jobs:
         run: uvx --from uv==0.13.10 uv audit --frozen
 
       - name: Install locked dependencies
-        run: uv sync --locked --extra legacy-archive
+        run: uv sync --locked
 
       - name: Set up Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
@@ -58,9 +58,9 @@ jobs:
         env:
           XIAN_REQUIRE_MATRICT_ENGINE: "1"
         run: |
-          uv run --locked --extra legacy-archive ruff check
-          uv run --locked --extra legacy-archive ruff format --check
-          uv run --locked --extra legacy-archive pytest
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+          uv run --locked pytest
           node --test tests/walletconnect.test.mjs
 
       - name: Build and check the distributions

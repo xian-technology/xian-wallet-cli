@@ -1,18 +1,15 @@
-"""The legacy wallet surface can recover old files but cannot prepare a spend."""
+"""Native private wallet commands and local engine boundaries."""
 
 from typer.testing import CliRunner
 
 from xian_wallet_cli.cli import app
 
 
-def test_historical_operations_are_isolated_and_cannot_prove():
-    runner = CliRunner()
-    help_text = runner.invoke(app, ["shielded", "archive", "--help"])
+def test_shielded_exposes_native_recovery_only():
+    help_text = CliRunner().invoke(app, ["shielded", "--help"])
     assert help_text.exit_code == 0, help_text.output
-    for name in ("import-seed", "export-recovery", "sync"):
-        assert name in help_text.output
-    for name in ("create", "prepare", "receive"):
-        assert runner.invoke(app, ["shielded", "archive", name, "--help"]).exit_code != 0
+    assert "restore" in help_text.output
+    assert "archive" not in help_text.output
 
 
 def test_local_engine_receives_secrets_only_through_stdin(tmp_path, monkeypatch):

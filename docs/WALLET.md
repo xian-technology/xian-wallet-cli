@@ -247,14 +247,3 @@ funds, including notes received after the backup was taken. `shielded balance`
 also syncs. The owner needs a verifying node retaining the pool state and its
 checkpoint header. Both commands update the backup atomically. Use
 `--password-file` with a mode-0600 file for trusted headless workflows.
-
-### Historical note recovery
-
-Use `uv tool install 'xian-tech-wallet-cli[legacy-archive]'` for the historical
-reader. On the original network, `shielded archive import-seed CONTRACT
---seed-file SEED --out snapshot.json` imports an existing legacy or version 3
-ML-KEM seed. `shielded archive sync SNAPSHOT --out refreshed.json` scans
-that contract's indexed receipt outputs in their original slots.
-`shielded archive export-recovery SNAPSHOT --out SEED` exports its seed to a
-new owner-only file. Historical archives and native private XIAN wallets have
-separate keys, formats and balances.
