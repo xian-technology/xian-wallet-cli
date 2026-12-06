@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from textual.widgets import OptionList, Static
 
 from xian_wallet_cli.dashboard import WalletApp
@@ -31,13 +32,14 @@ def test_dashboard_displays_watch_only_account_address_and_balance(tmp_path):
     asyncio.run(verify())
 
 
-def test_dashboard_inbox_signs_the_selected_proposal(tmp_path):
+@pytest.mark.parametrize("pool_allowance", [False, True])
+def test_dashboard_inbox_signs_the_selected_proposal(tmp_path, pool_allowance):
     from textual.widgets import Input
     from xian_py.wallet import Wallet
 
     from xian_wallet_cli.chain import now
     from xian_wallet_cli.dashboard import InboxReview
-    from xian_wallet_cli.domain import Network, Plan, verify_approval
+    from xian_wallet_cli.domain import NATIVE_POOL, CallPlan, Network, Plan, verify_approval
     from xian_wallet_cli.permissions import Request, enqueue
     from xian_wallet_cli.vault import seal_account
 
@@ -58,10 +60,27 @@ def test_dashboard_inbox_signs_the_selected_proposal(tmp_path):
         created_at=created,
         expires_at=created + 300,
     )
+    if pool_allowance:
+        fields = draft.model_dump(exclude={"version", "amount", "recipient"})
+        draft = CallPlan(
+            **fields,
+            contract="currency",
+            function="approve",
+            kwargs={"to": NATIVE_POOL, "amount": {"__fixed__": "0.125"}},
+        )
+
+    class Node:
+        async def identity(self):
+            return draft.network
+
+        async def fee_policy(self):
+            assert pool_allowance
+            return {"tx_fee_mode": "paid_metered", "max_tx_chi": 402, "max_block_chi": 1000}
+
     enqueue(store, draft)
 
     async def verify():
-        app = WalletApp(store, lambda: None)
+        app = WalletApp(store, Node)
         async with app.run_test(size=(88, 32)) as pilot:
             await app.push_screen(
                 InboxReview(store, store.read("request", draft.proposal_id, Request), backup)

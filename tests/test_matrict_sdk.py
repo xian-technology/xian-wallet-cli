@@ -31,6 +31,9 @@ class FinalizedRecords:
     async def identity(self):
         return Network(chain_id="wallet-test", first_block_hash="A" * 64)
 
+    async def fee_policy(self):
+        return {"tx_fee_mode": "paid_metered", "max_tx_chi": 50_000, "max_block_chi": 90_000}
+
     async def matrict_page(self, path):
         height = 1 + len(self.notes)
         s = {**SCOPE, "height": height, "note_count": len(self.notes), "serial_count": 0}

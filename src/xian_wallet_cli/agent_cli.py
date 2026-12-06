@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from .accounts_cli import PasswordFile, password_for
 from .activity import Journal
-from .chain import now
+from .chain import now, signing_fee_limit
 from .domain import (
     MAX_PROPOSAL_FILE,
     Approval,
@@ -88,6 +88,7 @@ def review_inbox(
             account,
             password_for(ctx, password_file),
         ),
+        fee_limit=asyncio.run(signing_fee_limit(output.node, item.proposal)),
     )
     if result.approval:
         Journal(output.store).record(result.proposal, result.approval)
@@ -251,7 +252,7 @@ def serve(
                 "Configure token file, owner, signing account and password.",
             )
         bot = Telegram(secret_file(telegram_token_file, "Telegram bot-token"), telegram_owner_id)
-        attach_telegram(application, ctx.obj.store, bot, telegram_account, password)
+        attach_telegram(application, ctx.obj.store, bot, telegram_account, password, ctx.obj.node)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(str(socket_path))
         try:
@@ -385,13 +386,16 @@ def telegram_review(
     bot = Telegram(secret_file(token_file, "Telegram bot-token"), owner_id)
     accepted = asyncio.run(bot.ask(item.proposal))
     wallet = backup.unlock(password_for(ctx, password_file)) if accepted else None
-    result = decide(output.store, proposal_id.upper(), wallet)
+    fee_limit = asyncio.run(signing_fee_limit(output.node, item.proposal)) if accepted else None
+    result = decide(output.store, proposal_id.upper(), wallet, fee_limit=fee_limit)
     if result.approval:
         Journal(output.store).record(result.proposal, result.approval)
     output.emit(request_data(result))
 
 
-def attach_telegram(application, store, bot: Telegram, account_name: str, password: str) -> None:
+def attach_telegram(
+    application, store, bot: Telegram, account_name: str, password: str, node_factory
+) -> None:
     account = store.read("account", account_name, AccountBackup).account
     if account.kind == "watch":
         raise WalletError("watch_only", "Choose a signing account for the Telegram bridge.")
@@ -414,7 +418,12 @@ def attach_telegram(application, store, bot: Telegram, account_name: str, passwo
                         if accepted
                         else None
                     )
-                    result = await asyncio.to_thread(decide, store, proposal_id, wallet)
+                    fee_limit = (
+                        await signing_fee_limit(node_factory, item.proposal) if accepted else None
+                    )
+                    result = await asyncio.to_thread(
+                        decide, store, proposal_id, wallet, fee_limit=fee_limit
+                    )
                     if result.approval:
                         await asyncio.to_thread(
                             Journal(store).record, result.proposal, result.approval

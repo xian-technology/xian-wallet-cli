@@ -1,7 +1,6 @@
 """Owner-facing private XIAN workflows. Every movement produces an unsigned proposal."""
 
 import asyncio
-import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
@@ -12,7 +11,7 @@ from . import shielded
 from .accounts_cli import PasswordFile, password_for
 from .activity import Activity, refresh_activity
 from .chain import prepare_call
-from .domain import NATIVE_POOL, WalletError
+from .domain import NATIVE_POOL, WalletError, atom_amount
 from .files import write_new
 from .matrict import execute, locked_backup, save_backup
 from .profiles import resolve_address
@@ -47,16 +46,6 @@ Fingerprint = Annotated[
         help="Compare the recipient's full lowercase SHA-256 digest locally.",
     ),
 ]
-
-
-def atom_amount(value):
-    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,10})(?:\.[0-9]{1,8})?", value):
-        raise WalletError(
-            "invalid_amount", "Enter a positive XIAN amount with at most eight decimal places."
-        )
-    atoms = str(int(Decimal(value) * 100_000_000))
-    shielded.atom_count(atoms)
-    return atoms
 
 
 @private.command()

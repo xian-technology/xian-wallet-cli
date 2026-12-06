@@ -7,6 +7,7 @@ import json
 import os
 import re
 import stat
+from dataclasses import dataclass
 from functools import cached_property
 from typing import Annotated, Literal
 
@@ -170,6 +171,7 @@ class Plan(ProposalBase):
 
 
 NATIVE_POOL = "con_native_shielded_pool"
+MAX_NOTE_ATOMS = 2**63 - 1
 MATRICT_OPERATIONS = {"deposit", "pay", "withdraw"}
 # Strict account signatures cover at most 131072 canonical payload bytes.
 MAX_PRIVATE_PAYLOAD = 131_072
@@ -180,12 +182,73 @@ def native_pool_operation(contract, function):
     return contract == NATIVE_POOL and function in MATRICT_OPERATIONS
 
 
-def require_simulatable(contract, function):
+def private_fee_call(contract, function, kwargs):
+    return native_pool_operation(contract, function) or (
+        contract == "currency" and function == "approve" and kwargs.get("to") == NATIVE_POOL
+    )
+
+
+@dataclass(frozen=True)
+class PrivateFeeLimit:
+    network: Network
+    max_tx_chi: int
+
+    @classmethod
+    def from_committed(cls, network, state):
+        if (
+            not isinstance(state, dict)
+            or set(state) != {"tx_fee_mode", "max_tx_chi", "max_block_chi"}
+            or state["tx_fee_mode"] != "paid_metered"
+            or type(state["max_tx_chi"]) is not int
+            or type(state["max_block_chi"]) is not int
+            or not 1 <= state["max_tx_chi"] <= state["max_block_chi"] <= 10_000_000
+            or state["max_tx_chi"] > 1_000_000  # Current VM ceiling.
+        ):
+            raise WalletError(
+                "invalid_fee_policy", "Private XIAN requires a valid committed paid fee policy."
+            )
+        return cls(network, state["max_tx_chi"])
+
+    def check(self, chi_limit):
+        require_private_cap(chi_limit)
+        if chi_limit > self.max_tx_chi:
+            raise WalletError(
+                "chi_limit_too_high",
+                f"The selected chain's fee policy allows at most {self.max_tx_chi} chi.",
+            )
+
+
+def atom_amount(value, *, zero=False):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"(?:0|[1-9][0-9]{0,10})(?:\.[0-9]{1,8})?", value
+    ):
+        raise WalletError(
+            "invalid_amount", "Enter a XIAN amount with at most eight decimal places."
+        )
+    whole, _, fraction = value.partition(".")
+    atoms = int(whole + fraction.ljust(8, "0"))
+    if not (0 if zero else 1) <= atoms <= MAX_NOTE_ATOMS:
+        raise WalletError("invalid_amount", "Choose an amount within the native pool range.")
+    return str(atoms)
+
+
+def require_simulatable(contract, function, kwargs):
     if native_pool_operation(contract, function):
         raise WalletError(
             "private_simulation_forbidden",
             "A prepared private XIAN record can be relayed. Keep it local until approval.",
         )
+    if private_fee_call(contract, function, kwargs):
+        amount = kwargs.get("amount")
+        if set(kwargs) != {"to", "amount"} or (
+            isinstance(amount, dict) and set(amount) != {"__fixed__"}
+        ):
+            raise WalletError(
+                "invalid_pool_allowance",
+                "Simulate only a public allowance with an exact XIAN amount.",
+            )
+        amount = amount["__fixed__"] if isinstance(amount, dict) else amount
+        atom_amount(str(amount) if type(amount) is int else amount, zero=True)
 
 
 def require_private_cap(chi_limit):
@@ -284,6 +347,24 @@ class UnsignedPayload(Document):
 
 Proposal = Plan | CallPlan | PrivatePlan
 PROPOSAL = TypeAdapter(Annotated[Proposal, Field(discriminator="version")])
+
+
+def needs_private_fee_policy(plan: Proposal):
+    return isinstance(plan, CallPlan) and private_fee_call(
+        plan.contract, plan.function, plan.kwargs
+    )
+
+
+def check_private_plan_fee(plan, fee_limit: PrivateFeeLimit | None):
+    if needs_private_fee_policy(plan):
+        if plan.contract == "currency":
+            require_simulatable(plan.contract, plan.function, plan.kwargs)
+        if fee_limit is None or fee_limit.network != plan.network:
+            raise WalletError(
+                "fee_policy_required",
+                "Select the proposal network and read its committed fee policy.",
+            )
+        fee_limit.check(plan.chi_limit)
 
 
 def check_exact_numbers(value) -> None:
@@ -398,12 +479,18 @@ def active_signer_for(plan, wallet, authority):
 
 
 def sign_plan(
-    plan: Proposal, wallet: Wallet, now: int, *, authority: AccountAuthority | None = None
+    plan: Proposal,
+    wallet: Wallet,
+    now: int,
+    *,
+    authority: AccountAuthority | None = None,
+    fee_limit: PrivateFeeLimit | None = None,
 ) -> Approval:
     plan.require_unexpired(now)
+    check_private_plan_fee(plan, fee_limit)
     if isinstance(plan, PrivatePlan):
         _ = plan.public_record
-    elif isinstance(plan, CallPlan) and native_pool_call(plan.contract, plan.function, plan.kwargs):
+    elif isinstance(plan, CallPlan) and native_pool_operation(plan.contract, plan.function):
         raise WalletError("pool_scope_required", "Prepare native pool calls with shielded prepare.")
     if wallet.public_key != plan.sender:
         raise WalletError("wrong_signer", "The signing key does not match the sender.")

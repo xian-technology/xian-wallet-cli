@@ -1,5 +1,6 @@
 """Textual wallet overview and owner-operated approval inbox."""
 
+import asyncio
 import io
 
 import qrcode
@@ -13,7 +14,7 @@ from textual.widgets.option_list import Option
 from xian_py.exception import XianException
 
 from .activity import Activity, Journal
-from .chain import now
+from .chain import now, signing_fee_limit
 from .domain import WalletError
 from .permissions import Request, decide
 from .presentation import primary_detail, rows
@@ -76,7 +77,9 @@ class InboxReview(ModalScreen[bool]):
     def sign(self, password: str) -> None:
         try:
             wallet = self.account.unlock(password)
-            result = decide(self.store, self.item.proposal.proposal_id, wallet)
+            plan = self.item.proposal
+            fee_limit = asyncio.run(signing_fee_limit(self.app.node_factory, plan))
+            result = decide(self.store, plan.proposal_id, wallet, fee_limit=fee_limit)
             if result.approval:
                 Journal(self.store).record(result.proposal, result.approval)
         except (WalletError, OSError) as error:

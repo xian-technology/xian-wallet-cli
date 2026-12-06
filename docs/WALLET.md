@@ -204,6 +204,10 @@ WASM prover locally. Select a profile pinned to your own verifying node.
 The public allowance requires transaction simulation. Operators can enable
 `simulation_enabled` on a private RPC endpoint. Native pool records use
 a locally chosen fee ceiling and stay on the owner’s device until submission.
+Both preparation and signing require this node to report its committed
+paid-metered fee policy. Choose at most the chain’s current per-transaction
+chi limit. The wallet bounds its public allowance estimate by the same policy.
+You can inspect a previously prepared proposal offline with `preview`.
 The backend scans the full committed note and serial lists, with bounded
 pages and checks against CometBFT headers. The full node supplies application
 state. Saving a first-block hash alone does not authenticate arbitrary RPC

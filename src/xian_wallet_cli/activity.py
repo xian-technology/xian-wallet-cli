@@ -17,6 +17,7 @@ from .domain import (
     Proposal,
     WalletError,
     active_signer_for,
+    check_private_plan_fee,
     sign_plan,
     verify_approval,
 )
@@ -75,7 +76,13 @@ def remember_authority(db, network, sender, current):
 
 
 def sign_once(
-    db: sqlite3.Connection, plan: Proposal, wallet, *, replaces: str | None = None, authority=None
+    db: sqlite3.Connection,
+    plan: Proposal,
+    wallet,
+    *,
+    replaces: str | None = None,
+    authority=None,
+    fee_limit=None,
 ) -> Approval:
     if wallet.public_key != plan.sender:
         raise WalletError("wrong_signer", "The signing key does not match the sender.")
@@ -86,6 +93,7 @@ def sign_once(
     prior = Approval.model_validate_json(row[0]) if row else None
     if prior and prior.proposal_id == plan.proposal_id:
         plan.require_unexpired(now())
+        check_private_plan_fee(plan, fee_limit)
         if authority is not None:
             active_signer_for(plan, wallet, authority)
         verify_approval(plan, prior, authority=authority)
@@ -98,7 +106,7 @@ def sign_once(
         raise WalletError(
             "replacement_mismatch", "The nonce is not reserved by the specified hash."
         )
-    signed = sign_plan(plan, wallet, now(), authority=authority)
+    signed = sign_plan(plan, wallet, now(), authority=authority, fee_limit=fee_limit)
     db.execute(
         "INSERT OR REPLACE INTO records VALUES ('signed-nonce', ?, ?)",
         (nonce_key(plan), signed.model_dump_json()),
@@ -107,10 +115,18 @@ def sign_once(
 
 
 def reserve_signing(
-    store: Store, plan: Proposal, wallet, *, replaces: str | None = None, authority=None
+    store: Store,
+    plan: Proposal,
+    wallet,
+    *,
+    replaces: str | None = None,
+    authority=None,
+    fee_limit=None,
 ) -> Approval:
     with store.transaction(write=True) as db:
-        return sign_once(db, plan, wallet, replaces=replaces, authority=authority)
+        return sign_once(
+            db, plan, wallet, replaces=replaces, authority=authority, fee_limit=fee_limit
+        )
 
 
 class Journal:

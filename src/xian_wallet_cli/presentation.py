@@ -51,7 +51,7 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
                 *[(key, str(value)) for key, value in plan.public_record.items()],
             ],
         )
-    require_simulatable(plan.contract, plan.function)
+    require_simulatable(plan.contract, plan.function, plan.kwargs)
     args = plan.payload["kwargs"]
     if plan.contract == "con_dex" and plan.function == "swapExactTokenForToken":
         return (

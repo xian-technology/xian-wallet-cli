@@ -9,9 +9,10 @@ from typing import Annotated, Literal
 import typer
 
 from .accounts_cli import PasswordFile, password_for
-from .chain import prepare_call
+from .chain import current_private_fee_limit, prepare_call
 from .chain_apps import owner_review, save_proposal
 from .domain import (
+    MAX_NOTE_ATOMS,
     NATIVE_POOL,
     WalletError,
     exact_call_kwargs,
@@ -40,7 +41,6 @@ ReviewOnly = Annotated[
     bool,
     typer.Option("--review-only", help="Show local intent without creating a relayable record."),
 ]
-MAX_NOTE_ATOMS = 2**63 - 1
 
 
 async def active_scope(node):
@@ -319,6 +319,7 @@ def prepare_movement(
             raise WalletError(
                 "network_mismatch", "The deposit allowance belongs to another network."
             )
+        (await current_private_fee_limit(node, network)).check(chi_limit)
         scope, history = await finalized_history(node, network)
         invoice = target if target and action != "withdraw" else None
         review = {
@@ -363,16 +364,24 @@ def prepare_movement(
             fields["recipient"] = target
         operation = "pay" if action == "transfer" else action
         with locked_backup(backup) as old:
+            (await current_private_fee_limit(node, network)).check(chi_limit)
             result = execute(action, scope, local_password, backup=old, **fields)
             args = reviewed_kwargs(scope, result.get("transaction"), operation, amount, target)
-            save_backup(backup, encrypted_result(result), replace=True)
-        plan = await prepare_call(
-            node, address, NATIVE_POOL, operation, args, chi_limit, 300, pool_id=scope["pool_id"]
-        )
-        if plan.network != network:
-            raise WalletError(
-                "network_mismatch", "The network changed during private XIAN preparation."
+            plan = await prepare_call(
+                node,
+                address,
+                NATIVE_POOL,
+                operation,
+                args,
+                chi_limit,
+                300,
+                pool_id=scope["pool_id"],
             )
+            if plan.network != network:
+                raise WalletError(
+                    "network_mismatch", "The network changed during private XIAN preparation."
+                )
+            save_backup(backup, encrypted_result(result), replace=True)
         return plan
 
     plan = asyncio.run(draft())

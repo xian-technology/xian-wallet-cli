@@ -288,6 +288,9 @@ def test_deposit_selects_only_exact_allowance_and_compares_genesis(tmp_path, mon
     password.chmod(0o600)
 
     class Node:
+        async def fee_policy(self):
+            return {"tx_fee_mode": "paid_metered", "max_tx_chi": 50_000, "max_block_chi": 90_000}
+
         allowance = None
         change = False
         reads = 0
@@ -375,6 +378,9 @@ def test_native_records_never_reach_remote_simulation(operation):
     from xian_wallet_cli.domain import NATIVE_POOL, Network, UnsignedPayload, WalletError
 
     class Node:
+        async def fee_policy(self):
+            return {"tx_fee_mode": "paid_metered", "max_tx_chi": 50_000, "max_block_chi": 90_000}
+
         async def identity(self):
             return Network(chain_id="local", first_block_hash="A" * 64)
 
@@ -449,6 +455,9 @@ def test_bearer_draft_requires_explicit_owner_authorization_and_hides_record(tmp
     )
 
     class Node:
+        async def fee_policy(self):
+            return {"tx_fee_mode": "paid_metered", "max_tx_chi": 50_000, "max_block_chi": 90_000}
+
         async def identity(self):
             return Network(chain_id="local", first_block_hash="A" * 64)
 

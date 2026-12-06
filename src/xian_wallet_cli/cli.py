@@ -26,6 +26,7 @@ from .chain import (
     prepare_call,
     prepare_payload,
     prepare_transfer,
+    signing_fee_limit,
     submit_transfer,
 )
 from .chain_apps import dex, message, nft
@@ -378,7 +379,10 @@ def approve(
                 "wrong_signer", "A registered authority requires a hybrid active backup."
             )
         wallet = choose_signer(ctx, account, key_file, password_file)
-    proof = reserve_signing(output.store, plan, wallet, replaces=replaces, authority=trusted)
+    fee_limit = asyncio.run(signing_fee_limit(output.node, plan))
+    proof = reserve_signing(
+        output.store, plan, wallet, replaces=replaces, authority=trusted, fee_limit=fee_limit
+    )
     Journal(output.store).record(plan, proof, trusted)
     write_new(out, proof.model_dump_json(indent=2) + "\n")
     output.emit(

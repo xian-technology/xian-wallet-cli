@@ -53,7 +53,7 @@ def enqueue(store: Store, proposal: Proposal) -> Request:
     return Request.model_validate_json(row[0])
 
 
-def decide(store: Store, proposal_id: str, wallet: Wallet | None) -> Request:
+def decide(store: Store, proposal_id: str, wallet: Wallet | None, *, fee_limit=None) -> Request:
     with store.transaction(write=True) as db:
         row = db.execute(
             "SELECT data FROM records WHERE namespace='request' AND name=?", (proposal_id,)
@@ -66,7 +66,7 @@ def decide(store: Store, proposal_id: str, wallet: Wallet | None) -> Request:
         if wallet is None:
             result = Request(proposal=request.proposal, status="declined")
         else:
-            proof = sign_once(db, request.proposal, wallet)
+            proof = sign_once(db, request.proposal, wallet, fee_limit=fee_limit)
             result = Request(proposal=request.proposal, status="approved", approval=proof)
         db.execute(
             "UPDATE records SET data=? WHERE namespace='request' AND name=?",

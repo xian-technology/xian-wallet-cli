@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
 from xian_py import chi_to_supply
-from xian_py.exception import TransportError, TxNotFoundError, TxTimeoutError
+from xian_py.chi import CHI_ESTIMATE_MARGIN
+from xian_py.exception import TransportError, TxNotFoundError, TxTimeoutError, XianException
 from xian_py.models import TransactionReceipt
 from xian_py.transaction import (
     PreparedTransaction,
@@ -32,6 +33,7 @@ from .domain import (
     Function,
     Network,
     Plan,
+    PrivateFeeLimit,
     PrivatePlan,
     Proposal,
     UnsignedPayload,
@@ -39,6 +41,8 @@ from .domain import (
     exact_amount,
     exact_call_kwargs,
     native_pool_operation,
+    needs_private_fee_policy,
+    private_fee_call,
     require_private_cap,
     require_simulatable,
     transfer_call,
@@ -58,6 +62,7 @@ class Finality(Document):
 
 class TransferNetwork(Protocol):
     async def identity(self) -> Network: ...
+    async def fee_policy(self) -> dict: ...
     async def state(self, contract: str, variable: str, *keys: object): ...
     async def nonce(self, sender: str) -> int: ...
     async def estimate(self, payload: dict) -> int: ...
@@ -126,6 +131,29 @@ class Rpc:
             raise WalletError("network_mismatch", "RPC does not match the saved network identity.")
         return observed
 
+    async def fee_policy(self) -> dict:
+        async with self.client as client:
+            data = await abci_query_async(self.url, "/get/__fee_policy", session=client.session)
+        try:
+            response = data["result"]["response"]
+            height = str(response["height"])
+            if (
+                response["info"] != "dict"
+                or base64.b64decode(response["key"], validate=True) != b"__fee_policy"
+                or not height.isascii()
+                or not height.isdecimal()
+                or int(height) < 1
+            ):
+                raise ValueError
+            return json.loads(
+                base64.b64decode(response["value"], validate=True),
+                object_pairs_hook=fee_policy_fields,
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WalletError(
+                "invalid_fee_policy", "The node returned an invalid committed fee policy."
+            ) from exc
+
     async def matrict_page(self, path: str) -> dict:
         async with self.client as client:
             data = await abci_query_async(self.url, path, session=client.session)
@@ -158,7 +186,7 @@ class Rpc:
             )
 
     async def call(self, contract: str, function: str, kwargs: dict, *, sender: str | None = None):
-        require_simulatable(contract, function)
+        require_simulatable(contract, function, kwargs)
         if self.expected is not None:
             await self.identity()
         async with self.client as client:
@@ -214,13 +242,34 @@ class Rpc:
             return await get_nonce_async(self.url, sender, session=client.session)
 
     async def estimate(self, payload: dict) -> int:
-        require_simulatable(payload["contract"], payload["function"])
+        require_simulatable(payload["contract"], payload["function"], payload["kwargs"])
+        pool_allowance = private_fee_call(
+            payload["contract"], payload["function"], payload["kwargs"]
+        )
+        if pool_allowance:
+            payload = {key: payload[key] for key in ("contract", "function", "kwargs", "sender")}
+            _ADDRESS.validate_python(payload["sender"])
         async with self.client as client:
             result = await simulate_tx_async(self.url, payload, session=client.session)
-        if result.get("status") != 0:
+        if result.get("status") != 0 or (pool_allowance and type(result["status"]) is not int):
             raise WalletError(
                 "simulation_failed", str(result.get("result") or "Simulation failed.")
             )
+        if pool_allowance:
+            used = result.get("chi_used")
+            if (
+                isinstance(used, str)
+                and used.isascii()
+                and used.isdecimal()
+                and len(used) <= 7
+                and str(int(used)) == used
+            ):
+                used = int(used)
+            if type(used) is not int or used < 1:
+                raise WalletError(
+                    "simulation_failed", "The node returned an invalid public allowance estimate."
+                )
+            return used
         return int(result["chi_used"])
 
     async def lookup(self, tx_hash: str) -> Finality | None:
@@ -259,7 +308,7 @@ async def prepare_transfer(
     network = await rpc.identity()
     nonce = await rpc.nonce(sender)
     call = transfer_call(sender, recipient, amount, nonce)
-    limits = await estimate_limits(rpc, call, chi_limit, ttl)
+    limits = await estimate_limits(rpc, network, call, chi_limit, ttl)
     return Plan(
         network=network, sender=sender, recipient=recipient, amount=amount, nonce=nonce, **limits
     )
@@ -287,6 +336,7 @@ async def prepare_call(
         if pool_id is None:
             raise WalletError("pool_scope_required", "Use the owner's private wallet workflow.")
         require_private_cap(chi_limit)
+        (await current_private_fee_limit(rpc, network)).check(chi_limit)
         created = now()
         # A local 0 marker means the prepared record has never been sent for simulation.
         return PrivatePlan(
@@ -298,7 +348,9 @@ async def prepare_call(
             created_at=created,
             expires_at=created + ttl,
         )
-    return CallPlan(network=network, **call, **await estimate_limits(rpc, call, chi_limit, ttl))
+    return CallPlan(
+        network=network, **call, **await estimate_limits(rpc, network, call, chi_limit, ttl)
+    )
 
 
 async def prepare_payload(rpc: TransferNetwork, payload: UnsignedPayload) -> CallPlan:
@@ -311,15 +363,53 @@ async def prepare_payload(rpc: TransferNetwork, payload: UnsignedPayload) -> Cal
             "nonce_changed", "The unsigned transaction's nonce is no longer available."
         )
     call = payload.model_dump(exclude={"chain_id", "chi_supplied"})
-    limits = await estimate_limits(rpc, call, payload.chi_supplied, 300)
+    limits = await estimate_limits(rpc, network, call, payload.chi_supplied, 300)
     return CallPlan(network=network, **call, **limits)
 
 
+def fee_policy_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate fee policy field.")
+    return fields
+
+
+async def current_private_fee_limit(rpc, network: Network) -> PrivateFeeLimit:
+    try:
+        if await rpc.identity() != network:
+            raise WalletError("network_mismatch", "The fee policy RPC is on a different network.")
+        state = await rpc.fee_policy()
+        if await rpc.identity() != network:
+            raise WalletError(
+                "network_mismatch", "The network changed while reading its fee policy."
+            )
+    except (XianException, OSError, KeyError) as exc:
+        raise WalletError(
+            "fee_policy_unavailable", "Cannot read the selected network's committed fee policy."
+        ) from exc
+    return PrivateFeeLimit.from_committed(network, state)
+
+
+async def signing_fee_limit(node_factory, plan: Proposal) -> PrivateFeeLimit | None:
+    if needs_private_fee_policy(plan):
+        return await current_private_fee_limit(node_factory(), plan.network)
+    return None
+
+
 async def estimate_limits(
-    rpc: TransferNetwork, call: dict, chi_limit: int | None, ttl: int
+    rpc: TransferNetwork, network: Network, call: dict, chi_limit: int | None, ttl: int
 ) -> dict:
-    require_simulatable(call["contract"], call["function"])
+    require_simulatable(call["contract"], call["function"], call["kwargs"])
+    fee_limit = None
+    if private_fee_call(call["contract"], call["function"], call["kwargs"]):
+        fee_limit = await current_private_fee_limit(rpc, network)
+        if chi_limit is not None:
+            fee_limit.check(chi_limit)
     estimate = await rpc.estimate(call)
+    if fee_limit is not None:
+        fee_limit.check(estimate)
+        if chi_limit is None:
+            chi_limit = min(estimate + CHI_ESTIMATE_MARGIN, fee_limit.max_tx_chi)
     if chi_limit is not None and chi_limit < estimate:
         raise WalletError("chi_limit_too_low", f"Simulation requires {estimate} chi.")
     created_at = now()
