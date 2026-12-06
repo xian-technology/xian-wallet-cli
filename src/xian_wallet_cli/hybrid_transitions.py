@@ -40,6 +40,8 @@ def credential(path: Path, password: str, role: str, authority: AccountAuthority
 
 def publish_draft(draft, password, folder, *, operation, nonce, chi, authority=None):
     sdk = hybrid_sdk()
+    if len(password) < 12:
+        raise WalletError("weak_password", "Use a backup password of at least 12 characters.")
     folder.mkdir(mode=0o700)
     master = folder / "master.json"
     write_new(master, draft.export_master_backup(password))
@@ -157,10 +159,9 @@ async def relay_transition(node, path: Path, address: str, wait: float, *, creat
             raise WalletError(
                 "stale_authority", "The key change does not follow the current epoch."
             )
-        keys = current.recovery if payload["function"] == "recover" else current.active
         try:
             check_proof(
-                keys,
+                current.recovery,
                 current.epoch,
                 canonical_json(payload).encode(),
                 document["metadata"]["auth"]["signature"],
@@ -168,6 +169,6 @@ async def relay_transition(node, path: Path, address: str, wait: float, *, creat
             )
         except ValueError as exc:
             raise WalletError(
-                "invalid_transition", "The current authority did not sign this key change."
+                "invalid_transition", "The current recovery authority did not sign this key change."
             ) from exc
     return await submit_prepared(node, transaction, wait)

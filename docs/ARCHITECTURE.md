@@ -16,6 +16,8 @@ node. A local registry record blocks classical fallback and observed epoch or
 policy rollback for that sender. Registration, rotation and recovery publish the
 next encrypted master and reopen both backups before signing. Their signed
 transitions can be relayed and retried by hash without sharing custody.
+Both rotation and recovery require a signature from the committed recovery
+role. Offline signing and online relay each check that authority.
 
 `state.py` owns the local SQLite transaction boundary. Public account
 metadata, contacts, profiles and watched assets are separate from custody.

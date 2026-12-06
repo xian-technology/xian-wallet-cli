@@ -58,14 +58,14 @@ transaction approval. Agent grants, message signing and external permit
 formats still use their own classical authority models.
 
 To change both key pairs, export fresh authority and obtain the next committed
-nonce from your verifying node. On the offline machine, a rotation takes the
-current active credential, and a recovery takes the current master or
-recovery-role backup. Both operations write the next encrypted master and
-active backup before signing. The example assumes the current files live in
+nonce from your verifying node. On the offline machine, authorize either
+operation with the current encrypted master or encrypted recovery-role backup.
+The backup password must have at least 12 characters. Both operations write
+the next encrypted master and active backup before signing. The example assumes the current files live in
 `custody/`.
 
 ```sh
-xian-wallet account change-keys rotate --credential custody/active.json --authority authority.json --nonce "$NEXT_NONCE" --out rotated
+xian-wallet account change-keys rotate --credential custody/master.json --authority authority.json --nonce "$NEXT_NONCE" --out rotated
 xian-wallet account submit-transition rotated/transition.json --address "$ADDRESS"
 xian-wallet account export-authority "$ADDRESS" --out rotated-authority.json
 ```

@@ -1,4 +1,5 @@
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 from typer.testing import CliRunner
@@ -13,7 +14,7 @@ def test_native_account_files_preserve_both_roles_and_sign_exact_registration(tm
     from xian_py.transaction import canonical_json
 
     password = tmp_path / "password"
-    password.write_text("owner-only test password")
+    password.write_text("")
     password.chmod(0o600)
     folder = tmp_path / "new-account"
     args = [
@@ -29,6 +30,12 @@ def test_native_account_files_preserve_both_roles_and_sign_exact_registration(tm
         "--password-file",
         str(password),
     ]
+    assert CliRunner().invoke(app, args).exit_code == 2
+    assert not folder.exists()
+    password.write_text("a" * 11)
+    assert CliRunner().invoke(app, args).exit_code == 2
+    assert not folder.exists()
+    password.write_text("a" * 12)
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0, result.output
     master = import_account_master((folder / "master.json").read_text(), password.read_text())
@@ -242,7 +249,7 @@ def test_review_uses_separate_committed_authority_and_blocks_legacy_proof(tmp_pa
 def test_hybrid_key_change_and_active_restoration_use_current_roles(
     tmp_path, monkeypatch, operation
 ):
-    from xian_py.account_master import MasterAccountTransitionDraft
+    from xian_py.account_master import MasterAccountTransitionDraft, import_account_master
     from xian_py.hybrid import decrypt_backup
 
     from xian_wallet_cli import cli
@@ -323,8 +330,22 @@ def test_hybrid_key_change_and_active_restoration_use_current_roles(
         "--password-file",
         password,
     ]
+    with_active = kwargs.copy()
+    with_active[with_active.index(old_master)] = tmp_path / "restored.json"
+    assert invoke(*with_active).exit_code == 2
+    assert not out.exists()
+    plaintext = tmp_path / "plaintext.json"
+    plaintext.write_text(
+        json.dumps(import_account_master(old_master.read_text(), password.read_text()))
+    )
+    plaintext.chmod(0o600)
+    with_plaintext = kwargs.copy()
+    with_plaintext[with_plaintext.index(old_master)] = plaintext
+    assert invoke(*with_plaintext).exit_code == 2
+    assert not out.exists()
     result = invoke(*kwargs)
     assert result.exit_code == 0, result.output
+    assert json.loads((out / "master.json").read_text())["kind"] == "xian-account-master-encrypted"
     active = decrypt_backup((out / "active.json").read_text(), password.read_text())
     assert active["sender"] == sender and active["record"]["epoch"] == 1
     tx = json.loads((out / "transition.json").read_bytes())
@@ -353,6 +374,13 @@ def test_hybrid_key_change_and_active_restoration_use_current_roles(
     args = ["account", "submit-transition", out / "transition.json", "--address", sender]
     assert invoke(*args).exit_code == 0
     assert len(received) == 1
+    # The same valid proof must not relay if its signer is only the incumbent active role.
+    original = current.record
+    swapped = {**original, "active": original["recovery"], "recovery": original["active"]}
+    with monkeypatch.context() as patch:
+        patch.setattr(Node, "state", AsyncMock(side_effect=[current.policy, swapped]))
+        assert invoke(*args).exit_code == 2
+        assert len(received) == 1
     tx["metadata"]["auth"]["signature"] = tx["metadata"]["auth"]["active_proof"]
     (out / "transition.json").write_text(json.dumps(tx))
     assert invoke(*args).exit_code == 2

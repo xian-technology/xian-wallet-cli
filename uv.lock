@@ -785,7 +785,7 @@ hybrid = [
 [[package]]
 name = "xian-tech-py"
 version = "0.7.0"
-source = { git = "https://github.com/xian-technology/xian-py.git?rev=5679ebcbb5f5f39efa2a6dc0fe6806381982db93#5679ebcbb5f5f39efa2a6dc0fe6806381982db93" }
+source = { git = "https://github.com/xian-technology/xian-py.git?rev=52b554637142a7fd32f69404198074a05ba054a9#52b554637142a7fd32f69404198074a05ba054a9" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pynacl" },
@@ -851,7 +851,7 @@ requires-dist = [
     { name = "textual", specifier = ">=6,<9" },
     { name = "typer", specifier = ">=0.29.3,<1" },
     { name = "xian-tech-accounts", extras = ["hybrid"], specifier = ">=0.2.0,<0.3" },
-    { name = "xian-tech-py", extras = ["hd", "hybrid"], git = "https://github.com/xian-technology/xian-py.git?rev=5679ebcbb5f5f39efa2a6dc0fe6806381982db93" },
+    { name = "xian-tech-py", extras = ["hd", "hybrid"], git = "https://github.com/xian-technology/xian-py.git?rev=52b554637142a7fd32f69404198074a05ba054a9" },
     { name = "xian-tech-runtime-types", specifier = ">=0.1.6,<0.2" },
     { name = "xian-tech-zk", extras = ["pq-delivery"], marker = "extra == 'legacy-archive'", git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-zk&rev=7c9f67612147e2e27cea9f52757f02eb98725691" },
     { name = "yarl", specifier = ">=1.20,<2" },

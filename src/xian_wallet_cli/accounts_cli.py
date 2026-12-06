@@ -165,8 +165,6 @@ def create_hybrid(
     from .hybrid_transitions import publish_draft
 
     password = password_for(ctx, password_file, confirm=True)
-    if len(password) < 12:
-        raise WalletError("weak_password", "Use a backup password of at least 12 characters.")
     draft = MasterAccountTransitionDraft.create(chain_id)
     ctx.obj.emit(
         publish_draft(draft, password, out, operation="create", nonce=0, chi=transition_chi)
@@ -261,7 +259,7 @@ def change_keys(
     out: Annotated[Path, typer.Option()],
     password_file: PasswordFile = None,
 ):
-    """Save the next master, then sign a key rotation or recovery using the existing authority."""
+    """Save the next encrypted master, then authorize the key change with current recovery keys."""
     hybrid_sdk()
     from xian_py.account_master import MasterAccountTransitionDraft
 
@@ -269,8 +267,7 @@ def change_keys(
 
     password = password_for(ctx, password_file)
     current = load_document(authority, AccountAuthority)
-    role = "active" if operation == "rotate" else "recovery"
-    old = credential(credential_file, password, role, current)
+    old = credential(credential_file, password, "recovery", current)
     remember_current(ctx, current)
     draft = MasterAccountTransitionDraft(
         current.network.chain_id,
