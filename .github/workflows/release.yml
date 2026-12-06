@@ -39,9 +39,14 @@ jobs:
         with:
           node-version: 24
 
+      - name: Audit WalletConnect npm dependencies
+        working-directory: src/xian_wallet_cli/walletconnect
+        run: npm audit --include=dev --audit-level=info
+
       - name: Build the pinned private wallet engine
         run: |
           sh scripts/install-matrict-engine.sh "$RUNNER_TEMP/matrict-sdk"
+          npm --prefix "$RUNNER_TEMP/matrict-sdk" audit --include=dev --audit-level=info
           echo "$RUNNER_TEMP/matrict-sdk/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Validate the wallet
