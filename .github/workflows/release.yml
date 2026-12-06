@@ -31,6 +31,9 @@ jobs:
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
 
+      - name: Audit locked Python dependencies
+        run: uvx --from uv==0.13.10 uv audit --frozen
+
       - name: Install locked dependencies
         run: uv sync --locked --extra legacy-archive
 
