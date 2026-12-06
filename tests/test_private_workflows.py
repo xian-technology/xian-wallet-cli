@@ -2,6 +2,7 @@ import asyncio
 import json
 
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from xian_wallet_cli.cli import app
@@ -12,17 +13,17 @@ def run(tmp_path, *args):
 
 
 def test_common_paths_offer_private_xian():
-    for command in (
-        "send",
-        "prepare",
-        "receive",
-        "balance",
-        "account backup",
-        "account restore-backup",
+    for command, option in (
+        ("send", "--private-wallet"),
+        ("prepare", "--private-wallet"),
+        ("receive", "--private-wallet"),
+        ("balance", "--private-wallet"),
+        ("account backup", "--private-wallet"),
+        ("account restore-backup", "--private-out"),
     ):
         result = CliRunner().invoke(app, [*command.split(), "--help"])
         assert result.exit_code == 0
-        assert "--private-" in result.stdout
+        assert option in Text.from_ansi(result.stdout).plain
 
 
 def test_private_send_requires_an_invoice_file_and_native_currency(tmp_path):
