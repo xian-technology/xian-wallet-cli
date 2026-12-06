@@ -36,6 +36,12 @@ def resolve_address(
     ctx: typer.Context, value: str, source: Literal["account", "contact"] = "account"
 ) -> str:
     value = value.strip()
+    if value.lower().startswith("xmi1:"):
+        raise WalletError(
+            "invoice_requires_private_wallet",
+            "A private invoice belongs in a file. Use send --private-wallet WALLET "
+            "--to INVOICE_FILE.",
+        )
     if len(value) == 64:
         return TypeAdapter(Address).validate_python(value.lower())
     if source == "contact":

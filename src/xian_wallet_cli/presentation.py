@@ -13,7 +13,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Collapsible, Footer, Static
 
 from .chain import now
-from .domain import Plan, PrivatePlan, Proposal
+from .domain import Plan, PrivatePlan, Proposal, native_pool_operation, require_simulatable
 
 ACCENT = "#adff2f"
 
@@ -26,14 +26,32 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
     if isinstance(plan, Plan):
         return "Review transfer", f"{plan.amount} XIAN", [("To", plan.recipient)]
     if isinstance(plan, PrivatePlan):
+        intent = (
+            [
+                (
+                    "Private payment",
+                    "Match the proposal ID from your trusted local review "
+                    "of the amount and invoice. The public record hides both.",
+                )
+            ]
+            if plan.function == "pay"
+            else []
+        )
+        from .shielded import xian_value
+
+        if "amount_atoms" in plan.public_record:
+            amount = xian_value(plan.public_record["amount_atoms"])
+            intent.append(("Public amount", f"{amount} XIAN"))
         return (
             "Review private XIAN call",
             plan.function,
             [
+                *intent,
                 ("Pool ID", plan.pool_id),
                 *[(key, str(value)) for key, value in plan.public_record.items()],
             ],
         )
+    require_simulatable(plan.contract, plan.function)
     args = plan.payload["kwargs"]
     if plan.contract == "con_dex" and plan.function == "swapExactTokenForToken":
         return (
@@ -88,9 +106,14 @@ def primary_detail(plan: Proposal) -> str:
 
 def rows(plan: Proposal) -> list[tuple[str, str]]:
     scope = [
-        ("From", plan.sender),
+        ("Public fee payer" if isinstance(plan, PrivatePlan) else "From", plan.sender),
         ("Network", plan.network.chain_id),
-        ("Chi limit", f"{plan.chi_limit:,} (est. {plan.chi_estimate:,})"),
+        (
+            "Chi limit",
+            f"{plan.chi_limit:,} (locally chosen ceiling)"
+            if isinstance(plan, PrivatePlan) and plan.chi_estimate == 0
+            else f"{plan.chi_limit:,} (est. {plan.chi_estimate:,})",
+        ),
         ("Expires", expiry_text(plan)),
     ]
     _, _, details = reviewed_action(plan)
@@ -108,6 +131,12 @@ def preview_data(plan: Proposal) -> dict:
         "expired": now() >= plan.expires_at,
         "payload": plan.payload,
     }
+    if native_pool_operation(plan.payload["contract"], plan.payload["function"]):
+        # The owner-only proposal file contains a bearer record. Agent/JSON review never exports it.
+        data.pop("kwargs", None)
+        data["payload"] = {key: value for key, value in plan.payload.items() if key != "kwargs"}
+        if isinstance(plan, PrivatePlan):
+            data["public_record"] = plan.public_record
     data["review"] = {
         "title": action_title(plan),
         "summary": primary_detail(plan),
@@ -194,7 +223,7 @@ class ReviewApp(App[bool]):
                     Text(self.plan.network.first_block_hash, overflow="fold"), classes="value"
                 )
                 yield Static(
-                    Text(json.dumps(self.plan.payload, indent=2), overflow="fold"),
+                    Text(json.dumps(preview_data(self.plan)["payload"], indent=2), overflow="fold"),
                     classes="value",
                 )
         with Horizontal(id="actions"):

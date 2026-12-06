@@ -17,6 +17,7 @@ from .chain import now
 from .domain import WalletError
 from .permissions import Request, decide
 from .presentation import primary_detail, rows
+from .private_cli import WORKFLOWS
 from .vault import AccountBackup
 
 
@@ -97,6 +98,7 @@ class WalletApp(App):
     #brand { color: #adff2f; text-style: bold; padding: 1 2; }
     TabPane { padding: 0 2; }
     OptionList { height: auto; max-height: 10; border: round #4d7f00; }
+    #private-actions { max-height: 12; }
     .details { height: auto; margin: 1 0; }
     VerticalScroll { height: 1fr; }
     """
@@ -123,6 +125,19 @@ class WalletApp(App):
                     if not self.accounts:
                         caption = "Create or restore an account with xian-wallet account."
                     yield Static(caption, id="account-detail", classes="details")
+            with TabPane("Private XIAN", id="private-tab"):
+                with VerticalScroll():
+                    yield Static(
+                        "Private balance and invoices on your selected network.", classes="details"
+                    )
+                    yield OptionList(
+                        *(Option(label, id=key) for key, label in WORKFLOWS.items()),
+                        id="private-actions",
+                    )
+                    yield Static(
+                        "Public fee payer. Deposits and withdrawals show their amount.",
+                        classes="details",
+                    )
             with TabPane("Activity", id="activity-tab"):
                 with VerticalScroll():
                     yield Static(self.activity_text(), id="activity", classes="details")
@@ -130,6 +145,10 @@ class WalletApp(App):
                 yield OptionList(*self.inbox_options(), id="inbox")
                 yield Static("Select a pending proposal to review it.", classes="details")
         yield Footer()
+
+    @on(OptionList.OptionSelected, "#private-actions")
+    def select_private_workflow(self, event: OptionList.OptionSelected) -> None:
+        self.exit(event.option_id)
 
     def activity_text(self) -> Text:
         rows = sorted(

@@ -21,6 +21,7 @@ from .domain import (
     Approval,
     WalletError,
     exact_amount,
+    native_pool_operation,
     parse_proposal,
     read_proposal,
 )
@@ -268,6 +269,13 @@ async def broker_call(
     endpoint: str,
     proposal=None,
 ) -> dict:
+    if proposal is not None and native_pool_operation(
+        proposal.payload["contract"], proposal.payload["function"]
+    ):
+        raise WalletError(
+            "private_record_local",
+            "Keep the relayable private file local. Use approve and submit on the owner's machine.",
+        )
     value = secret_file(credential, "signer credential")
     options = {"json": proposal.model_dump()} if proposal else {}
     timeout = ClientTimeout(total=30)

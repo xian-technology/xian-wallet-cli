@@ -2,9 +2,9 @@
 
 ## Hybrid accounts
 
-Wallet CLI 0.3 installs the Python SDK's HD and hybrid signing support by
-default. For this release candidate, use a standalone checkout of the wallet
-branch. The lockfile selects the exact SDK and account-library commits.
+The terminal wallet installs the Python SDK's HD and hybrid signing support by
+default. From a standalone checkout, use the lockfile to select the matching
+SDK and account-library commits.
 
 ```sh
 uv sync --locked
@@ -12,9 +12,7 @@ uv run --locked xian-wallet --help
 ```
 
 Use `uv run --locked xian-wallet` or the checkout's `.venv/bin/xian-wallet` for
-the commands below. Once version 0.3.0 is published, a normal
-`uv tool install 'xian-tech-wallet-cli>=0.3.0,<0.4'` brings in the same signing
-capabilities.
+the commands below.
 Generate the master and active backup on the owner's offline machine. Set
 `CHAIN_ID` to the intended chain and `REGISTRATION_CHI` from its committed
 account policy.
@@ -203,47 +201,91 @@ Build the pinned `@xian-tech/client` 0.5.0 engine using the
 [source installation instructions](../README.md#install) and keep its
 `xian-matrict-wallet` executable on PATH. The executable loads the packaged
 WASM prover locally. Select a profile pinned to your own verifying node.
-The node must enable transaction simulation to prepare an allowance or pool
-call. Operators can enable `simulation_enabled` on a private RPC endpoint.
+The public allowance requires transaction simulation. Operators can enable
+`simulation_enabled` on a private RPC endpoint. Native pool records use
+a locally chosen fee ceiling and stay on the owner’s device until submission.
 The backend scans the full committed note and serial lists, with bounded
 pages and checks against CometBFT headers. The full node supplies application
 state. Saving a first-block hash alone does not authenticate arbitrary RPC
 answers. Proof generation and decryption use the owner's machine.
 
-Amounts are integer atoms. 100,000,000 atoms equal one XIAN. For a one-XIAN
-deposit by `primary`, run the following commands in order. Approve, submit
-and wait for a successful receipt for the allowance before preparing the
-deposit. Use the ordinary approval and submission workflow for each proposal.
+In the dashboard (`xian-wallet ui`), open **Private XIAN** and choose an
+action. The wallet continues in your terminal, prompts for local files and
+hides passwords. You can also use the commands below. Amounts in `send` and
+`private` are decimal XIAN with up to eight fractional digits.
 
 ```sh
-xian-wallet shielded create --out private.wallet
-xian-wallet shielded allowance --from primary --amount 100000000 --out allowance.json
-# Approve, submit and confirm allowance.json.
-xian-wallet shielded prepare deposit private.wallet --from primary \
-  --amount 100000000 --out deposit.json
-# Approve, submit and confirm deposit.json.
-xian-wallet shielded balance private.wallet
+xian-wallet private create --out private.wallet
+xian-wallet account backup --private-wallet private.wallet --out recovery.wallet
+xian-wallet private deposit private.wallet --from primary --amount 1 --chi-limit 5600 --out step1.json
 ```
 
-The recipient runs `shielded invoice private.wallet --out receive.xmi` and
-sends the public, single-use invoice to the payer over an authenticated channel.
-The payer runs `shielded prepare transfer PRIVATE_WALLET --from SPONSOR
---amount ATOMS --to receive.xmi --out payment.json`. A withdrawal uses
-`shielded prepare withdraw PRIVATE_WALLET --from SPONSOR --amount ATOMS
---to PUBLIC_ADDRESS --out withdrawal.json`. A spend requires two owned inputs
-and 50 candidate pairs from the finalized pool. The public on-chain set and
-usage patterns determine the practical anonymity available.
+If the pool allowance differs from one XIAN, the first proposal sets it to
+exactly one XIAN. Review, approve and submit it. Wait for a completed
+receipt, then repeat `private deposit` with `--out step2.json` to prepare
+the deposit. When the allowance already matches, the first proposal is the
+deposit. Check the reported operation before signing. Both transactions charge
+the public account. To cancel an unused allowance, prepare `private revoke
+--from primary --out revoke.json`, approve, submit and confirm its receipt.
+Native records require an explicit fee ceiling. The example uses 5,600 chi for
+the deposit and 44,000 for a payment or withdrawal. Actual fees depend on the
+network. To use the ordinary simulated ceiling for the public allowance, omit
+`--chi-limit` when preparing that first step.
 
-The owner reviews the private payment locally. Offline approval binds the pool
-ID, public record bytes, sender, network, nonce and maximum chi. For a deposit
-or withdrawal, the wallet decodes the public amount and withdrawal destination
-from those bytes. Only a successful committed receipt transfers funds. Recover
-an uncertain submission by hash before preparing another spend.
+```sh
+# Recipient
+xian-wallet receive --private-wallet private.wallet --out receive.xmi
 
-Copy the encrypted backup to secure storage and keep its password separately.
-`shielded restore BACKUP --out restored.wallet` checks the password and pool.
-`shielded sync restored.wallet` scans the committed public history and discovers
-funds, including notes received after the backup was taken. `shielded balance`
-also syncs. The owner needs a verifying node retaining the pool state and its
-checkpoint header. Both commands update the backup atomically. Use
-`--password-file` with a mode-0600 file for trusted headless workflows.
+# Payer
+xian-wallet send --private-wallet payer.wallet --from primary \
+  --to receive.xmi --amount 0.00000010 --chi-limit 44000 --review-only
+xian-wallet send --private-wallet payer.wallet --from primary \
+  --to receive.xmi --amount 0.00000010 --chi-limit 44000 --out payment.json
+xian-wallet preview payment.json
+```
+
+Share the single-use invoice file privately with the payer. The human receive
+screen and payer's local review show its full SHA-256 fingerprint. A payer
+can pass an independently obtained digest with `--invoice-fingerprint`.
+Use `--review-only` for a local preview without a record. Confirming record
+creation (or explicitly supplying `--authorize-record` in a trusted headless
+process) authorizes the inner movement. Anyone holding that file can submit
+a payment or withdrawal with a different fee payer. For deposits, someone
+else can fund the same outputs before you. Keep the 0600 proposal on the
+owner's machine even before the fee payer signs. `--yes` alone cannot
+authorize record creation. Use `approve --expected-proposal-id ID` to match
+the exact owner-reviewed file. Outer proposal expiry and fee limits apply to
+that payer’s authorization. A copied inner record keeps its authority after expiry.
+CLI previews and local inbox summaries omit
+the bearer bytes.
+The public pay record conceals the private amount and recipient. The signer
+can inspect the public payer, pool ID, record digest, fee limit and expiry.
+A network observer sees the fee payer, fee and pool call. A spend requires
+two owned inputs and 50 candidate pairs. Usage patterns determine practical
+anonymity.
+
+```sh
+xian-wallet account restore-backup recovery.wallet --private-out restored.wallet
+xian-wallet balance --private-wallet restored.wallet
+xian-wallet private status restored.wallet --from primary
+xian-wallet private withdraw restored.wallet --from primary --amount 0.00000010 \
+  --to PUBLIC_ADDRESS --chi-limit 44000 --out withdrawal.json
+```
+
+Keep the encrypted wallet and password separately. A restored wallet scans
+committed history for payments received after its backup. Passwords are
+prompted locally. For trusted headless use, `--password-file` accepts a
+mode-0600 file. Wallet creation, backup and receipt produce no transaction.
+Signing creates an approval. Submission can remain pending until a committed
+receipt. Use `activity --private --refresh` or `receipt HASH` to reconcile
+an uncertain submission. Status shows the current balance of the unlocked
+wallet and locally tracked public transactions for the selected network.
+
+Scripts can continue using `shielded create|invoice|restore|balance|sync`,
+`shielded allowance` and `shielded prepare deposit|transfer|withdraw`.
+Their amounts are integer atoms (100,000,000 atoms per XIAN). CLI 0.5
+requires `--chi-limit` for every native record and `--authorize-record` for
+any headless process creating one. Earlier scripts that used only `--yes`
+must acknowledge that boundary. JSON preview and inbox responses now omit
+the relayable record bytes. The local proposal file remains the input to
+local approval and submission.

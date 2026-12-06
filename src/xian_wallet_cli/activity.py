@@ -3,8 +3,11 @@
 import sqlite3
 from typing import Literal
 
+from pydantic import Field
+
 from .chain import Finality, now
 from .domain import (
+    NATIVE_POOL,
     AccountAuthority,
     Address,
     Approval,
@@ -29,6 +32,9 @@ class Activity(Document):
     function: str
     timestamp: int
     status: Literal["approved", "completed", "failed", "pending", "rejected"] = "approved"
+    private_operation: Literal["allowance"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     height: int | None = None
     chi_used: int | None = None
 
@@ -120,6 +126,13 @@ class Journal:
             contract=plan.payload["contract"],
             function=plan.payload["function"],
             timestamp=now(),
+            private_operation=(
+                "allowance"
+                if plan.payload["contract"] == "currency"
+                and plan.payload["function"] == "approve"
+                and plan.payload["kwargs"].get("to") == NATIVE_POOL
+                else None
+            ),
         )
         with self.store.transaction(write=True) as db:
             remember_authority(db, plan.network, plan.sender, authority)

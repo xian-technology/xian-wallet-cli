@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import sqlite3
 import sys
 from dataclasses import dataclass
@@ -44,8 +45,9 @@ from .domain import (
 from .files import load_document, read_key, read_private_text, write_new
 from .payments import payments
 from .presentation import ReviewApp, preview_data, render_preview
+from .private_cli import Fingerprint, private
 from .profiles import Token, contacts, networks, resolve_address, resolve_rpc, tokens
-from .shielded import shielded
+from .shielded import Authorize, ReviewOnly, shielded
 from .state import Store, default_home
 from .vault import AccountBackup
 from .walletconnect_cli import walletconnect
@@ -87,6 +89,8 @@ class Output:
             raise typer.Exit(3 if result.status == "pending" else 1)
 
     def fail(self, code: str, message: str) -> None:
+        # Even an invoice accidentally pasted into a filename/alias must stay out of error logs.
+        message = re.sub(r"""(?i)xmi1:[^\s'"()]*""", "[private invoice omitted]", message)
         if self.as_json:
             typer.echo(json.dumps({"schema": SCHEMA, "error": {"code": code, "message": message}}))
         else:
@@ -128,6 +132,7 @@ app.add_typer(dex, name="dex")
 app.add_typer(nft, name="nft")
 app.add_typer(message, name="message")
 app.add_typer(payments, name="x402")
+app.add_typer(private, name="private")
 app.add_typer(shielded, name="shielded")
 app.add_typer(walletconnect, name="walletconnect")
 app.add_typer(contacts, name="contact")
@@ -159,8 +164,26 @@ def generate(
 
 
 @app.command()
-def balance(ctx: typer.Context, address: str, token: str = "currency") -> None:
-    """Read an account or address balance."""
+def balance(
+    ctx: typer.Context,
+    address: Annotated[str | None, typer.Argument()] = None,
+    token: str = "currency",
+    private_wallet: Annotated[
+        Path | None, typer.Option(help="Read this encrypted private XIAN wallet.")
+    ] = None,
+    password_file: PasswordFile = None,
+) -> None:
+    """Read a public balance or refresh a private XIAN wallet."""
+    if private_wallet is not None:
+        if address or token != "currency":
+            raise WalletError(
+                "invalid_options", "For a private balance, use only --private-wallet WALLET."
+            )
+        from .shielded import balance as private_balance
+
+        return private_balance(ctx, private_wallet, password_file)
+    if not address or password_file is not None:
+        raise WalletError("invalid_options", "Enter an account or use --private-wallet WALLET.")
     output: Output = ctx.obj
     address = resolve_address(ctx, address)
     contract = TypeAdapter(Contract).validate_python(token)
@@ -173,18 +196,71 @@ def balance(ctx: typer.Context, address: str, token: str = "currency") -> None:
     )
 
 
+@app.command("send")
 @app.command()
 def prepare(
     ctx: typer.Context,
     sender: Annotated[str, typer.Option("--from", help="Sender's public address.")],
-    recipient: Annotated[str, typer.Option("--to", help="Recipient's public address.")],
+    recipient: Annotated[
+        str,
+        typer.Option(
+            "--to", help="Public address, or one-time invoice file with --private-wallet."
+        ),
+    ],
     amount: Annotated[str, typer.Option(help="Positive, exact decimal amount in XIAN.")],
-    out: Annotated[Path, typer.Option(help="New proposal JSON file.")],
+    out: Annotated[
+        Path | None, typer.Option(help="New proposal file (owner-only for private XIAN).")
+    ] = None,
     chi_limit: Annotated[int | None, typer.Option(min=1, max=2**53 - 1)] = None,
     expires_in: Annotated[int, typer.Option(min=1, max=MAX_TTL)] = 300,
     token: Annotated[str, typer.Option(help="Fungible token contract.")] = "currency",
+    private_wallet: Annotated[
+        Path | None,
+        typer.Option(help="Pay from a private XIAN wallet. --from is the public fee payer."),
+    ] = None,
+    password_file: PasswordFile = None,
+    invoice_fingerprint: Fingerprint = None,
+    authorize_record: Authorize = False,
+    review_only: ReviewOnly = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Prepare a private draft after your own review.")
+    ] = False,
 ) -> None:
-    """Simulate a native or token transfer and write an unsigned proposal."""
+    """Prepare a public transfer or a private XIAN payment for separate approval."""
+    if private_wallet is not None:
+        if token != "currency" or expires_in != 300:
+            raise WalletError(
+                "invalid_options",
+                "Private payments use native XIAN and a five-minute approval window.",
+            )
+        from .private_cli import send
+
+        return send(
+            ctx,
+            private_wallet,
+            sender,
+            amount,
+            Path(recipient),
+            out,
+            password_file,
+            chi_limit,
+            yes,
+            invoice_fingerprint=invoice_fingerprint,
+            authorize_record=authorize_record,
+            review_only=review_only,
+        )
+    if out is None:
+        raise WalletError("invalid_options", "Provide --out for the proposal.")
+    if (
+        password_file is not None
+        or yes
+        or invoice_fingerprint is not None
+        or authorize_record
+        or review_only
+    ):
+        raise WalletError(
+            "invalid_options", "--password-file and --yes apply only to private wallets."
+        )
     output: Output = ctx.obj
     node = output.node()
     sender = resolve_address(ctx, sender)
@@ -217,7 +293,11 @@ def ui(ctx: typer.Context, proposal: Path | None = None) -> None:
 
     require_terminal(ctx.obj)
     if proposal is None:
-        WalletApp(ctx.obj.store, ctx.obj.node).run()
+        action = WalletApp(ctx.obj.store, ctx.obj.node).run()
+        if action is not None:
+            from .private_cli import interactive
+
+            interactive(ctx, action)
     else:
         ReviewApp(read_proposal(proposal)).run()
 
@@ -242,6 +322,9 @@ def approve(
         bool, typer.Option("--yes", help="Use only after authenticated approval.")
     ] = False,
     textual: Annotated[bool, typer.Option("--textual", help="Use the full-screen review.")] = False,
+    expected_proposal_id: Annotated[
+        str | None, typer.Option(help="Match the exact ID returned by trusted local preparation.")
+    ] = None,
     replaces: Annotated[
         str | None, typer.Option(help="Previously signed hash using this nonce.")
     ] = None,
@@ -250,6 +333,8 @@ def approve(
     output: Output = ctx.obj
     plan = read_proposal(proposal)
     plan.require_unexpired(now())
+    if expected_proposal_id is not None and expected_proposal_id.upper() != plan.proposal_id:
+        raise WalletError("proposal_mismatch", "This proposal differs from the expected ID.")
     if yes and textual:
         raise WalletError("invalid_options", "Choose either --yes or --textual.")
     if replaces is not None:
@@ -323,7 +408,15 @@ def submit(
     proof = load_document(approval, Approval)
     node = output.node()
     journal = Journal(output.store)
-    result = asyncio.run(submit_transfer(node, plan, proof, wait, on_verified=journal.record))
+
+    def record_attempt(tx_hash):
+        journal.update(plan.network, Finality(tx_hash=tx_hash, status="pending"))
+
+    result = asyncio.run(
+        submit_transfer(
+            node, plan, proof, wait, on_verified=journal.record, on_broadcast=record_attempt
+        )
+    )
     journal.update(plan.network, result)
     output.finality(result)
 
@@ -390,12 +483,31 @@ def portfolio(ctx: typer.Context, address: str) -> None:
 
 
 @app.command()
-def activity(ctx: typer.Context, account: str | None = None, refresh: bool = False) -> None:
-    """List locally tracked outgoing approvals, submissions and receipts."""
+def activity(
+    ctx: typer.Context,
+    account: str | None = None,
+    refresh: bool = False,
+    only_private: Annotated[
+        bool,
+        typer.Option(
+            "--private", help="Show private XIAN and deposit allowances on the selected network."
+        ),
+    ] = False,
+) -> None:
+    """List your device's transactions. Filter private XIAN with --private."""
     output: Output = ctx.obj
     address = resolve_address(ctx, account) if account else None
     if refresh:
         asyncio.run(refresh_activity(output.node(), output.store, address))
+    if only_private:
+        from .private_cli import private_activity, show_device_activity
+
+        history = private_activity(output.store, asyncio.run(output.node().identity()), address)
+        if output.as_json:
+            output.emit({"activity": history})
+        else:
+            show_device_activity(history)
+        return
     rows = output.store.entries("activity", Activity)
     rows = sorted(rows, key=lambda row: row.timestamp, reverse=True)
     output.emit({"activity": [row.model_dump() for row in rows if address in (None, row.sender)]})

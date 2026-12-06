@@ -38,6 +38,9 @@ from .domain import (
     WalletError,
     exact_amount,
     exact_call_kwargs,
+    native_pool_operation,
+    require_private_cap,
+    require_simulatable,
     transfer_call,
     verify_approval,
 )
@@ -155,6 +158,7 @@ class Rpc:
             )
 
     async def call(self, contract: str, function: str, kwargs: dict, *, sender: str | None = None):
+        require_simulatable(contract, function)
         if self.expected is not None:
             await self.identity()
         async with self.client as client:
@@ -210,6 +214,7 @@ class Rpc:
             return await get_nonce_async(self.url, sender, session=client.session)
 
     async def estimate(self, payload: dict) -> int:
+        require_simulatable(payload["contract"], payload["function"])
         async with self.client as client:
             result = await simulate_tx_async(self.url, payload, session=client.session)
         if result.get("status") != 0:
@@ -278,10 +283,22 @@ async def prepare_call(
     network = await rpc.identity()
     nonce = await rpc.nonce(sender)
     call = dict(sender=sender, nonce=nonce, contract=contract, function=function, kwargs=kwargs)
-    fields = {**call, **await estimate_limits(rpc, call, chi_limit, ttl)}
-    if pool_id is not None:
-        return PrivatePlan(network=network, pool_id=pool_id, **fields)
-    return CallPlan(network=network, **fields)
+    if native_pool_operation(contract, function):
+        if pool_id is None:
+            raise WalletError("pool_scope_required", "Use the owner's private wallet workflow.")
+        require_private_cap(chi_limit)
+        created = now()
+        # A local 0 marker means the prepared record has never been sent for simulation.
+        return PrivatePlan(
+            network=network,
+            pool_id=pool_id,
+            **call,
+            chi_limit=chi_limit,
+            chi_estimate=0,
+            created_at=created,
+            expires_at=created + ttl,
+        )
+    return CallPlan(network=network, **call, **await estimate_limits(rpc, call, chi_limit, ttl))
 
 
 async def prepare_payload(rpc: TransferNetwork, payload: UnsignedPayload) -> CallPlan:
@@ -301,6 +318,7 @@ async def prepare_payload(rpc: TransferNetwork, payload: UnsignedPayload) -> Cal
 async def estimate_limits(
     rpc: TransferNetwork, call: dict, chi_limit: int | None, ttl: int
 ) -> dict:
+    require_simulatable(call["contract"], call["function"])
     estimate = await rpc.estimate(call)
     if chi_limit is not None and chi_limit < estimate:
         raise WalletError("chi_limit_too_low", f"Simulation requires {estimate} chi.")
@@ -341,6 +359,7 @@ async def submit_transfer(
     wait_seconds: float,
     *,
     on_verified=None,
+    on_broadcast=None,
 ) -> Finality:
     if await rpc.identity() != plan.network:
         raise WalletError(
@@ -350,21 +369,30 @@ async def submit_transfer(
     transaction = verify_approval(plan, approval, authority=authority)
     if on_verified is not None:
         on_verified(plan, approval, authority)
-    return await submit_prepared(rpc, transaction, wait_seconds, plan=plan)
+    return await submit_prepared(
+        rpc, transaction, wait_seconds, plan=plan, on_broadcast=on_broadcast
+    )
 
 
-async def submit_prepared(rpc, transaction, wait_seconds, *, plan=None) -> Finality:
+async def submit_prepared(
+    rpc, transaction, wait_seconds, *, plan=None, on_broadcast=None
+) -> Finality:
     tx_hash = transaction.tx_hash
     current_receipt = await rpc.lookup(tx_hash)
     if current_receipt is not None:
         return current_receipt
     if plan is not None:
         plan.require_unexpired(now())
+    if on_broadcast is not None:
+        on_broadcast(tx_hash)
     try:
         rejection = await rpc.broadcast(transaction)
     except TimeoutError, TransportError:
         rejection = None
-    receipt = await rpc.wait(tx_hash, wait_seconds)
+    try:
+        receipt = await rpc.wait(tx_hash, wait_seconds)
+    except TimeoutError, TransportError:
+        receipt = None
     if receipt is not None:
         return receipt
     if rejection:

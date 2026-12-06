@@ -121,6 +121,7 @@ def test_large_binary_proposal_roundtrips_only_for_the_native_pool(tmp_path):
     }
     path = tmp_path / "public.json"
     path.write_text(json.dumps(proposal))
+    path.chmod(0o600)
     assert read_proposal(path).payload["kwargs"] == {"record": binary}
     for update in [
         {"contract": "unrelated"},

@@ -103,8 +103,23 @@ def list_accounts(ctx: typer.Context) -> None:
 
 
 @accounts.command()
-def backup(ctx: typer.Context, name: str, out: Annotated[Path, typer.Option()]) -> None:
-    """Write an encrypted account backup."""
+def backup(
+    ctx: typer.Context,
+    out: Annotated[Path, typer.Option()],
+    name: Annotated[str | None, typer.Argument()] = None,
+    private_wallet: Annotated[
+        Path | None, typer.Option(help="Copy this encrypted private XIAN wallet.")
+    ] = None,
+) -> None:
+    """Back up a signing account or a private XIAN wallet."""
+    if private_wallet is not None:
+        if name is not None:
+            raise WalletError("invalid_options", "Choose a public account or a private wallet.")
+        from .private_cli import backup as private_backup
+
+        return private_backup(ctx, private_wallet, out)
+    if name is None:
+        raise WalletError("invalid_options", "Enter an account name or --private-wallet.")
     entry = ctx.obj.store.read("account", name, AccountBackup)
     write_new(out, entry.model_dump_json(indent=2) + "\n")
     ctx.obj.emit({"account": name, "backup_file": str(out)})
@@ -112,9 +127,18 @@ def backup(ctx: typer.Context, name: str, out: Annotated[Path, typer.Option()]) 
 
 @accounts.command()
 def restore_backup(
-    ctx: typer.Context, backup_file: Path, password_file: PasswordFile = None
+    ctx: typer.Context,
+    backup_file: Path,
+    password_file: PasswordFile = None,
+    private_out: Annotated[
+        Path | None, typer.Option(help="Restore a private XIAN backup to this new file.")
+    ] = None,
 ) -> None:
-    """Verify and restore a previously encrypted CLI backup."""
+    """Restore a signing account or an encrypted private XIAN wallet."""
+    if private_out is not None:
+        from .shielded import restore as private_restore
+
+        return private_restore(ctx, backup_file, private_out, password_file)
     entry = load_document(backup_file, AccountBackup)
     if entry.account.kind != "watch":
         entry.unlock(password_for(ctx, password_file))
@@ -136,8 +160,31 @@ def export_recovery(
     ctx.obj.emit({"account": name, "recovery_file": str(out)})
 
 
-def receive(ctx: typer.Context, name: str, qr: bool = False) -> None:
-    """Show a public account address and optionally render its QR code."""
+def receive(
+    ctx: typer.Context,
+    name: Annotated[str | None, typer.Argument()] = None,
+    qr: bool = False,
+    private_wallet: Annotated[
+        Path | None, typer.Option(help="Issue a one-time invoice from this private XIAN wallet.")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Save the private invoice for the sender.")
+    ] = None,
+    password_file: PasswordFile = None,
+) -> None:
+    """Receive at a public account address or share a one-time private invoice file."""
+    if private_wallet is not None:
+        if name is not None or qr or out is None:
+            raise WalletError(
+                "invalid_options", "Use --private-wallet WALLET --out INVOICE for private receipt."
+            )
+        from .shielded import invoice
+
+        return invoice(ctx, private_wallet, out, password_file)
+    if name is None or out is not None or password_file is not None:
+        raise WalletError(
+            "invalid_options", "Enter an account name or --private-wallet WALLET --out INVOICE."
+        )
     entry = ctx.obj.store.read("account", name, AccountBackup)
     ctx.obj.emit(entry.account.model_dump())
     if qr and not ctx.obj.as_json:

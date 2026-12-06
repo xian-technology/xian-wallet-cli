@@ -50,7 +50,9 @@ def execute(op: str, scope: dict, password: str | None = None, **fields) -> dict
         )
     except FileNotFoundError as exc:
         raise WalletError(
-            "engine_unavailable", "Install the local @xian-tech/client MatRiCT+ wallet executable."
+            "engine_unavailable",
+            "Private XIAN requires the local wallet engine. See scripts/install-matrict-engine.sh "
+            "and add the installed bin directory to PATH.",
         ) from exc
     except subprocess.TimeoutExpired as exc:
         raise WalletError("engine_timeout", "The local MatRiCT+ engine timed out.") from exc

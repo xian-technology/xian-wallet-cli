@@ -7,8 +7,7 @@ use the same Xian SDK transaction format.
 
 ## Install
 
-Use Python 3.14 and uv on macOS or Linux. To run the 0.4 release candidate
-from a standalone checkout, run `uv sync --locked` and use
+Use Python 3.14 and uv on macOS or Linux. From a standalone checkout, run `uv sync --locked` and use
 `uv run --locked xian-wallet`. Install the published wallet with uv.
 
 ```sh
@@ -24,7 +23,13 @@ sh scripts/install-matrict-engine.sh "$HOME/xian-matrict-sdk"
 export PATH="$HOME/xian-matrict-sdk/node_modules/.bin:$PATH"
 ```
 
-The owner's verifying node must serve an enabled MatRiCT+ pool.
+Open `xian-wallet ui` and choose **Private XIAN**, or start with
+`xian-wallet private --help`. Use `receive --private-wallet WALLET --out INVOICE`
+for a one-time invoice and `send --private-wallet WALLET` to prepare a private
+payment. Preview the intent with `--review-only --chi-limit LIMIT`. Creating
+the owner-only native proposal then authorizes a relayable record. Keep it
+on the owner's machine for fee approval and submission. The verifying node
+must serve an enabled MatRiCT+ pool.
 [Private XIAN recovery](docs/WALLET.md#private-xian)
 If uv reports that its executable directory is outside `PATH`, run
 `uv tool update-shell` and open a fresh terminal.
@@ -92,12 +97,13 @@ page lacks matches.
 Use `call CONTRACT FUNCTION --args ARGS.json` for read-only simulation.
 Use `prepare-call` to prepare a typed write. Generic fractional values use
 `{"__fixed__":"1.25"}`. The simulator and signing flow share the exact
-payload. `dex`, `nft`, `message`, `x402`, `shielded`, and `walletconnect`
+payload for public calls. Private XIAN records use an explicit local fee budget.
+`dex`, `nft`, `message`, `x402`, `private`, and `walletconnect`
 provide the product-specific workflows in the [wallet guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md).
 
 ## Agent approvals
 
-The agent prepares a proposal and submits it to the trusted signer with
+For public transfers, the agent prepares a proposal and submits it to the trusted signer with
 `agent request`. The owner reviews it using the Textual inbox or a configured
 Telegram bot. The agent then uses `agent fetch` to obtain the signed approval
 and submits it with `submit`. Use `grant` to opt into autonomous, revocable

@@ -4,7 +4,9 @@ import base64
 import binascii
 import hashlib
 import json
+import os
 import re
+import stat
 from functools import cached_property
 from typing import Annotated, Literal
 
@@ -174,10 +176,29 @@ MAX_PRIVATE_PAYLOAD = 131_072
 MAX_PROPOSAL_FILE = MAX_PRIVATE_PAYLOAD + 4096
 
 
+def native_pool_operation(contract, function):
+    return contract == NATIVE_POOL and function in MATRICT_OPERATIONS
+
+
+def require_simulatable(contract, function):
+    if native_pool_operation(contract, function):
+        raise WalletError(
+            "private_simulation_forbidden",
+            "A prepared private XIAN record can be relayed. Keep it local until approval.",
+        )
+
+
+def require_private_cap(chi_limit):
+    if type(chi_limit) is not int or not 1 <= chi_limit <= 2**53 - 1:
+        raise WalletError(
+            "private_fee_cap_required",
+            "Choose --chi-limit for this private proposal. Its record stays local until approval.",
+        )
+
+
 def native_pool_call(contract, function, kwargs) -> bool:
     return (
-        contract == NATIVE_POOL
-        and function in MATRICT_OPERATIONS
+        native_pool_operation(contract, function)
         and set(kwargs) == {"record"}
         and isinstance(kwargs["record"], str)
     )
@@ -289,7 +310,21 @@ def parse_proposal(raw: bytes) -> Proposal:
 
 def read_proposal(path) -> Proposal:
     with path.open("rb") as stream:
-        return parse_proposal(stream.read(MAX_PROPOSAL_FILE + 1))
+        proposal = parse_proposal(stream.read(MAX_PROPOSAL_FILE + 1))
+        if isinstance(proposal, CallPlan) and native_pool_operation(
+            proposal.contract, proposal.function
+        ):
+            info = os.fstat(stream.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077
+            ):
+                raise WalletError(
+                    "unsafe_proposal",
+                    "Keep the relayable private proposal in an owner-only file (0600).",
+                )
+        return proposal
 
 
 def read_arguments(path) -> dict:
