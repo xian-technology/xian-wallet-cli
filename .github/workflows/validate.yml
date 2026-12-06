@@ -32,7 +32,9 @@ jobs:
 
       - name: Audit WalletConnect npm dependencies
         working-directory: src/xian_wallet_cli/walletconnect
-        run: npm audit --include=dev --audit-level=info
+        run: |
+          npm ci --dry-run --include=dev --ignore-scripts --no-audit --no-fund
+          npm audit --include=dev --audit-level=info
 
       - name: Build the pinned private wallet engine
         run: |
