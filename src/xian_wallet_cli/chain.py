@@ -21,6 +21,7 @@ from xian_py.transaction import (
     simulate_tx_async,
 )
 from xian_py.xian_async import XianAsync
+from xian_runtime_types.encoding import decode_wire_numbers
 
 from .domain import (
     AccountAuthority,
@@ -109,6 +110,11 @@ def confirmed_receipt(tx_hash: str, receipt: TransactionReceipt) -> Finality:
         chi_used=receipt.chi_used,
         message=str(receipt.message) if receipt.message else None,
     )
+
+
+def indexed_amount_text(value: object) -> str:
+    # The SDK decodes JSONB event data into a mapping with its numeric tags intact.
+    return str(decode_wire_numbers(value) if isinstance(value, dict) else value)
 
 
 class Rpc:
@@ -229,7 +235,7 @@ class Rpc:
                     "event_id": item.id,
                     "from": item.data_indexed.get("from"),
                     "to": address,
-                    "amount": str((item.data or {}).get("amount")),
+                    "amount": indexed_amount_text((item.data or {}).get("amount")),
                     "asset": contract,
                 }
                 for item in events

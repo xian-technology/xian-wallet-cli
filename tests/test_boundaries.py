@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import UTC, datetime
 from io import StringIO
 from types import SimpleNamespace
@@ -7,7 +8,7 @@ import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 from xian_py.exception import TransportError
-from xian_py.models import TransactionReceipt
+from xian_py.models import IndexedEvent, TransactionReceipt
 
 from xian_wallet_cli import chain, cli
 from xian_wallet_cli.domain import Network, Plan, WalletError
@@ -68,6 +69,44 @@ def test_node_identity_requires_synced_chain_and_matching_first_block(
         assert asyncio.run(rpc.identity()) == Network(chain_id="testnet", first_block_hash="A" * 64)
 
 
+@pytest.mark.parametrize(
+    ("amount", "expected"),
+    [
+        ({"__fixed__": "1.000000000000000000000000000001"}, "1.000000000000000000000000000001"),
+        ({"__big_int__": "9007199254740993"}, "9007199254740993"),
+        (7, "7"),
+    ],
+)
+def test_incoming_formats_exact_indexed_transfer_amounts(monkeypatch, amount, expected):
+    rpc = chain.Rpc("http://localhost")
+    recipient = "1" * 64
+
+    async def get_bds_status():
+        return SimpleNamespace(indexed_height=15)
+
+    async def list_events(contract, event, *, limit, offset):
+        assert (contract, event, limit, offset) == ("currency", "Transfer", 1, 3)
+        return [
+            IndexedEvent.from_dict(
+                {
+                    "id": 4,
+                    "tx_hash": "A" * 64,
+                    "block_height": 14,
+                    "data_indexed": json.dumps({"from": "2" * 64, "to": recipient}),
+                    "data": json.dumps({"amount": amount}),
+                }
+            )
+        ]
+
+    monkeypatch.setattr(rpc.client, "get_bds_status", get_bds_status)
+    monkeypatch.setattr(rpc.client, "list_events", list_events)
+
+    result = asyncio.run(rpc.incoming(recipient, "currency", 1, 3))
+
+    assert result["incoming"][0]["amount"] == expected
+    assert result["next_offset"] == 4
+
+
 def test_confirmed_execution_requires_matching_hash_and_height():
     tx_hash = "C" * 64
     receipt = TransactionReceipt.from_lookup(
@@ -104,8 +143,6 @@ def test_rich_preview_shows_the_entire_transfer(width):
 
 
 def test_json_reports_file_validation_and_rpc_failures(tmp_path, monkeypatch):
-    import json
-
     class Unreachable:
         async def balance(self, address):
             raise TransportError("RPC unreachable")
