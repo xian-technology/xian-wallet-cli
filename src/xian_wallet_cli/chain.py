@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -99,9 +100,27 @@ def local_rpc_url(url: str) -> str:
     return rpc_url(url)
 
 
+def committed_height(value: object) -> int | None:
+    """RPC heights are positive u64 values, sent as integers or decimal strings."""
+    text = str(value)
+    if not re.fullmatch(r"[0-9]{1,20}", text):
+        return None
+    height = int(text)
+    return height if 0 < height < 2**64 else None
+
+
 def confirmed_receipt(tx_hash: str, receipt: TransactionReceipt) -> Finality:
-    height = int(receipt.raw.get("result", {}).get("height", 0))
-    if receipt.tx_hash != tx_hash or height < 1:
+    result = receipt.raw.get("result", {})
+    height = committed_height(result.get("height"))
+    execution = result.get("tx_result")
+    code = execution.get("code") if isinstance(execution, dict) else None
+    if (
+        receipt.tx_hash != tx_hash
+        or height is None
+        or type(code) is not int
+        or not 0 <= code < 2**32
+        or receipt.success != (code == 0)
+    ):
         raise WalletError("invalid_receipt", "The node returned an inconsistent receipt.")
     return Finality(
         tx_hash=tx_hash,
@@ -142,13 +161,10 @@ class Rpc:
             data = await abci_query_async(self.url, "/get/__fee_policy", session=client.session)
         try:
             response = data["result"]["response"]
-            height = str(response["height"])
             if (
                 response["info"] != "dict"
                 or base64.b64decode(response["key"], validate=True) != b"__fee_policy"
-                or not height.isascii()
-                or not height.isdecimal()
-                or int(height) < 1
+                or committed_height(response["height"]) is None
             ):
                 raise ValueError
             return json.loads(

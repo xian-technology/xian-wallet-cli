@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from rich.console import Console
 from typer.testing import CliRunner
+from xian_py import transaction
 from xian_py.exception import TransportError
 from xian_py.models import IndexedEvent, TransactionReceipt
 
@@ -107,19 +108,63 @@ def test_incoming_formats_exact_indexed_transfer_amounts(monkeypatch, amount, ex
     assert result["next_offset"] == 4
 
 
-def test_confirmed_execution_requires_matching_hash_and_height():
+@pytest.mark.parametrize(
+    ("height", "code", "status"),
+    [(1, 0, "completed"), ("12", 1, "failed"), (str(2**64 - 1), 2**32 - 1, "failed")],
+)
+def test_confirmed_execution_requires_matching_hash_and_height(height, code, status):
     tx_hash = "C" * 64
+    message = "Execution reverted" if code else None
     receipt = TransactionReceipt.from_lookup(
         {
-            "result": {"hash": tx_hash, "height": "12"},
-            "success": False,
-            "message": "Execution reverted",
+            "result": {"hash": tx_hash, "height": height, "tx_result": {"code": code}},
+            "success": code == 0,
+            "message": message,
         }
     )
     proof = chain.confirmed_receipt(tx_hash, receipt)
-    assert (proof.status, proof.height, proof.message) == ("failed", 12, "Execution reverted")
+    assert (proof.status, proof.height, proof.message) == (status, int(height), message)
     with pytest.raises(WalletError, match="inconsistent receipt"):
         chain.confirmed_receipt("D" * 64, receipt)
+
+
+@pytest.mark.parametrize("execution", [None, {}, {"code": 1}])
+def test_receipt_requires_execution_evidence_for_success(execution):
+    digest = "A" * 64
+    receipt = TransactionReceipt.from_lookup(
+        {"result": {"hash": digest, "height": 1, "tx_result": execution}, "success": True}
+    )
+    with pytest.raises(WalletError, match="inconsistent receipt"):
+        chain.confirmed_receipt(digest, receipt)
+
+
+@pytest.mark.parametrize(
+    ("height", "code"),
+    [
+        (True, 0),
+        (1.5, 0),
+        (None, 0),
+        ("0", 0),
+        ("+1", 0),
+        ("１", 0),
+        (2**64, 0),
+        (1, False),
+        (1, 0.0),
+        (1, None),
+        (1, -1),
+        (1, 2**32),
+    ],
+)
+def test_receipt_rejects_malformed_execution_outcomes(monkeypatch, tmp_path, height, code):
+    digest = "A" * 64
+
+    async def lookup(url, tx_hash, **kwargs):
+        return {"result": {"hash": tx_hash, "height": height, "tx_result": {"code": code}}}
+
+    monkeypatch.setattr(transaction, "get_tx_async", lookup)
+    result = CliRunner().invoke(cli.app, ["--home", str(tmp_path), "--json", "receipt", digest])
+    assert result.exit_code == 2, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "invalid_receipt"
 
 
 @pytest.mark.parametrize("width", [80, 100])
