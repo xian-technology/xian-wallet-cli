@@ -50,14 +50,3 @@ target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
-
-# The SDK repository uses sibling sources for its own development workspace.
-# These immutable candidate inputs also resolve in a standalone wallet checkout.
-[tool.uv]
-override-dependencies = [
-    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting.git@1944732fbf0d78b4c81b2f779b77b35815467e9b#subdirectory=packages/xian-accounts",
-    "xian-tech-runtime-types==0.1.6",
-]
-
-[tool.uv.sources]
-xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "789d419751148782e507da3d5fdcfdc36f09b342" }

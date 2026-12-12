@@ -2,12 +2,6 @@ version = 1
 revision = 5
 requires-python = "==3.14.*"
 
-[manifest]
-overrides = [
-    { name = "xian-tech-accounts", extras = ["hybrid"], git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-accounts&rev=1944732fbf0d78b4c81b2f779b77b35815467e9b" },
-    { name = "xian-tech-runtime-types", specifier = "==0.1.6" },
-]
-
 [[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
@@ -782,9 +776,13 @@ wheels = [
 [[package]]
 name = "xian-tech-accounts"
 version = "0.2.0"
-source = { git = "https://github.com/xian-technology/xian-contracting.git?subdirectory=packages%2Fxian-accounts&rev=1944732fbf0d78b4c81b2f779b77b35815467e9b#1944732fbf0d78b4c81b2f779b77b35815467e9b" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pynacl" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ff/64/31d03298d93f0e8aaeb577b294e8f6998b5d7ecd8f616e769136dec44edc/xian_tech_accounts-0.2.0.tar.gz", hash = "sha256:bc6860fef40316c4e0df3c9312c4e4aae5006b23a26452cea42d239ed658ed04", size = 8276, upload-time = "2026-12-12T20:43:30.885Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5b/84/25715abed2c160acec89d0db001b819902d00497bd3cc882a64f3abc0cbe/xian_tech_accounts-0.2.0-py3-none-any.whl", hash = "sha256:bc5f3047b54d6731c0f511e624c2d123802c4fa49f0d89246f1333d32ab43bac", size = 6869, upload-time = "2026-12-12T20:43:29.854Z" },
 ]
 
 [package.optional-dependencies]
@@ -795,12 +793,16 @@ hybrid = [
 [[package]]
 name = "xian-tech-py"
 version = "0.7.0"
-source = { git = "https://github.com/xian-technology/xian-py.git?rev=789d419751148782e507da3d5fdcfdc36f09b342#789d419751148782e507da3d5fdcfdc36f09b342" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pynacl" },
-    { name = "xian-tech-accounts", extra = ["hybrid"] },
+    { name = "xian-tech-accounts" },
     { name = "xian-tech-runtime-types" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/30/c8/5e2e534a778399e09d8d1c3f9bb4c71dd93163415425baa4a131c67b2756/xian_tech_py-0.7.0.tar.gz", hash = "sha256:0628832e5562cf40ada0e2a460ffea2cce15fa962a8dcd3fb18e71033bbdcf53", size = 73525, upload-time = "2026-12-12T20:50:54.945Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c2/d8/7c1d8872cae27c31e5212e1572bf6b9b546aae09aeaebc548469ac3efc65/xian_tech_py-0.7.0-py3-none-any.whl", hash = "sha256:694124fc5e10c6b4c1c5863618fb8d69f0997112aec2404cfda8c1a6167de2ed", size = 71176, upload-time = "2026-12-12T20:50:53.851Z" },
 ]
 
 [package.optional-dependencies]
@@ -856,7 +858,7 @@ requires-dist = [
     { name = "textual", specifier = ">=6,<9" },
     { name = "typer", specifier = ">=0.29.3,<1" },
     { name = "xian-tech-accounts", extras = ["hybrid"], specifier = ">=0.2.0,<0.3" },
-    { name = "xian-tech-py", extras = ["hd", "hybrid"], git = "https://github.com/xian-technology/xian-py.git?rev=789d419751148782e507da3d5fdcfdc36f09b342" },
+    { name = "xian-tech-py", extras = ["hd", "hybrid"], specifier = ">=0.7.0,<0.8" },
     { name = "xian-tech-runtime-types", specifier = ">=0.1.6,<0.2" },
     { name = "yarl", specifier = ">=1.20,<2" },
 ]
