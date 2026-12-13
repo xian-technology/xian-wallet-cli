@@ -16,6 +16,7 @@ from xian_py.transaction import (
     PreparedTransaction,
     abci_query_async,
     broadcast_tx_wait_async,
+    classify_broadcast_response,
     get_block_async,
     get_nonce_async,
     request_json_async,
@@ -305,9 +306,9 @@ class Rpc:
     async def broadcast(self, transaction: PreparedTransaction) -> str | None:
         async with self.client as client:
             response = await broadcast_tx_wait_async(self.url, transaction, session=client.session)
-        result = response.get("result", {})
-        if result.get("code", 0) != 0:
-            return str(result.get("log") or "The node rejected the transaction at admission.")
+        outcome = classify_broadcast_response(response)
+        if not outcome.submitted or outcome.admission == "rejected":
+            return str(outcome.message or "The node rejected the transaction at admission.")
         return None
 
     async def wait(self, tx_hash: str, seconds: float) -> Finality | None:

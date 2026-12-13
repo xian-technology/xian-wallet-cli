@@ -109,6 +109,47 @@ def test_incoming_formats_exact_indexed_transfer_amounts(monkeypatch, amount, ex
 
 
 @pytest.mark.parametrize(
+    ("response", "status"),
+    [
+        (
+            {"result": {"code": 1, "codespace": "mempool", "log": "tx already exists in mempool"}},
+            "pending",
+        ),
+        ({"result": {"code": "1"}}, "pending"),
+        ({"result": {"code": 0}}, "pending"),
+        ({"result": {"code": 1, "log": "invalid nonce"}}, "rejected"),
+        (
+            {"result": {"code": 1, "codespace": "mempool", "log": "transaction pool is full"}},
+            "rejected",
+        ),
+        ({"error": {"message": "node catching up"}}, "rejected"),
+    ],
+)
+def test_submission_without_receipt_uses_observed_admission(monkeypatch, response, status):
+    prepared = transaction.prepare_transaction({"payload": {"nonce": 7}})
+    rpc = chain.Rpc("http://localhost")
+
+    async def no_receipt(tx_hash, *args):
+        assert tx_hash == prepared.tx_hash
+        return None
+
+    async def broadcast(url, tx, *, session):
+        assert tx == prepared
+        return response
+
+    monkeypatch.setattr(rpc, "lookup", no_receipt)
+    monkeypatch.setattr(rpc, "wait", no_receipt)
+    monkeypatch.setattr(chain, "broadcast_tx_wait_async", broadcast)
+
+    outcome = asyncio.run(chain.submit_prepared(rpc, prepared, 1))
+    assert (outcome.status, outcome.tx_hash) == (status, prepared.tx_hash)
+    if status == "rejected":
+        assert outcome.message == (
+            response.get("result", {}).get("log") or response["error"]["message"]
+        )
+
+
+@pytest.mark.parametrize(
     ("height", "code", "status"),
     [(1, 0, "completed"), ("12", 1, "failed"), (str(2**64 - 1), 2**32 - 1, "failed")],
 )
