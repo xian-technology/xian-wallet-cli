@@ -104,6 +104,13 @@ def test_encrypted_backup_receives_after_restore_using_real_local_engine(tmp_pat
     alice, bob, recovered = [tmp_path / name for name in ("alice", "bob", "recovered")]
     for backup in (alice, bob):
         run("shielded", "create", "--out", backup, "--password-file", password)
+    # Private receipt needs the pool's scope, never a public account registration.
+    private_invoice = tmp_path / "private-invoice"
+    issued = run(
+        "receive", "--private-wallet", alice, "--out", private_invoice, "--password-file", password
+    )
+    assert issued["invoice_file"] == str(private_invoice)
+    assert private_invoice.read_text().startswith("xmi1:")
     # Restore an untouched encrypted copy, before the payment/invoice exists.
     run("shielded", "restore", bob, "--out", recovered, "--password-file", password)
     invoice = tmp_path / "invoice"

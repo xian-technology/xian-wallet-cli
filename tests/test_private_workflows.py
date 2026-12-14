@@ -67,6 +67,8 @@ def test_private_send_requires_an_invoice_file_and_native_currency(tmp_path):
 
 def test_invoice_file_is_never_an_argv_invoice_or_a_public_receive(tmp_path):
     for arguments in (
+        [],
+        ["alice", "--out", "invoice"],
         ["--private-wallet", "wallet"],
         ["--private-wallet", "wallet", "--qr", "--out", "invoice"],
         ["alice", "--private-wallet", "wallet", "--out", "invoice"],
