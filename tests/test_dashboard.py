@@ -4,16 +4,26 @@ import pytest
 from textual.widgets import OptionList, Static
 
 from xian_wallet_cli.dashboard import WalletApp
+from xian_wallet_cli.domain import Network
 from xian_wallet_cli.state import Store
 from xian_wallet_cli.vault import Account, AccountBackup
 
 
-def test_dashboard_displays_watch_only_account_address_and_balance(tmp_path):
+@pytest.mark.parametrize("strict", [False, True])
+def test_dashboard_checks_watch_only_account_before_showing_address(tmp_path, strict):
     store = Store(tmp_path / "wallet")
     account = Account(name="watch-test", address="a" * 64, kind="watch")
     store.add("account", account.name, AccountBackup(account=account))
 
     class Node:
+        async def identity(self):
+            return Network(chain_id="local", first_block_hash="A" * 64)
+
+        async def state(self, contract, variable, *keys):
+            if strict and variable == "policy":
+                return {"version": 2, "transition_chi": 1000}
+            return None
+
         async def balance(self, address):
             assert address == account.address
             return "12.5"
@@ -27,7 +37,11 @@ def test_dashboard_displays_watch_only_account_address_and_balance(tmp_path):
             await pilot.pause()
             detail = app.query_one("#account-detail", Static)
             assert "12.5 XIAN" in detail.render().plain
-            assert account.address in detail.render().plain
+            if strict:
+                assert account.address not in detail.render().plain
+                assert "registered hybrid" in detail.render().plain
+            else:
+                assert account.address in detail.render().plain
 
     asyncio.run(verify())
 

@@ -1,9 +1,7 @@
 """Textual wallet overview and owner-operated approval inbox."""
 
 import asyncio
-import io
 
-import qrcode
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -13,11 +11,11 @@ from textual.widgets import Button, Footer, Input, Label, OptionList, Static, Ta
 from textual.widgets.option_list import Option
 from xian_py.exception import XianException
 
-from .activity import Activity, Journal
+from .activity import Activity, Journal, check_receive_address
 from .chain import now, signing_fee_limit
 from .domain import WalletError
 from .permissions import Request, decide
-from .presentation import primary_detail, rows
+from .presentation import address_qr, primary_detail, rows
 from .private_cli import WORKFLOWS
 from .vault import AccountBackup
 
@@ -180,26 +178,23 @@ class WalletApp(App):
     @work(exclusive=True)
     async def show_account(self, event: OptionList.OptionSelected) -> None:
         account = self.accounts[event.option_id].account
-        qr = qrcode.QRCode(border=2)
-        qr.add_data(account.address)
-        image = io.StringIO()
-        qr.print_ascii(out=image, tty=False)
         detail = self.query_one("#account-detail", Static)
-        detail.update(
-            Text(f"{account.name}\n{account.address}\n{image.getvalue()}", overflow="fold")
-        )
+        detail.update(Text(f"{account.name} · Checking receive address…"))
+        try:
+            await check_receive_address(self.store, self.node_factory(), account.address)
+        except WalletError as error:
+            receive = str(error)
+        except XianException, OSError, ValueError:
+            receive = "Receive address unavailable. Check your selected node."
+        else:
+            receive = f"{account.address}\n{address_qr(account.address)}"
         try:
             amount = await self.node_factory().balance(account.address)
         except WalletError, XianException, OSError:
             balance = "RPC balance unavailable"
         else:
             balance = f"{amount} XIAN"
-        detail.update(
-            Text(
-                f"{account.name} · {balance}\n{account.address}\n{image.getvalue()}",
-                overflow="fold",
-            )
-        )
+        detail.update(Text(f"{account.name} · {balance}\n{receive}", overflow="fold"))
 
     @on(OptionList.OptionSelected, "#inbox")
     def open_inbox(self, event: OptionList.OptionSelected) -> None:

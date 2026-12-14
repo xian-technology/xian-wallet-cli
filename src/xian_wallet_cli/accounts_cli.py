@@ -1,16 +1,17 @@
 """Account management and the receive workflow."""
 
-import io
+import asyncio
 import sys
 from pathlib import Path
 from typing import Annotated, Literal
 
-import qrcode
 import typer
 from rich.console import Console
 
+from .activity import check_receive_address, remember_authority
 from .domain import AccountAuthority, WalletError, hybrid_sdk
 from .files import load_document, write_new
+from .presentation import address_qr
 from .vault import Account, AccountBackup, new_mnemonic, seal_account, secret_file
 
 accounts = typer.Typer(no_args_is_help=True, help="Create, restore, back up or watch accounts.")
@@ -172,7 +173,7 @@ def receive(
     ] = None,
     password_file: PasswordFile = None,
 ) -> None:
-    """Receive at a public account address or share a one-time private invoice file."""
+    """Check a public address on the selected network or share a private invoice file."""
     if private_wallet is not None:
         if name is not None or qr or out is None:
             raise WalletError(
@@ -185,14 +186,15 @@ def receive(
         raise WalletError(
             "invalid_options", "Enter an account name or --private-wallet WALLET --out INVOICE."
         )
+    receive_public(ctx, name, qr)
+
+
+def receive_public(ctx: typer.Context, name: str, qr: bool) -> None:
     entry = ctx.obj.store.read("account", name, AccountBackup)
+    asyncio.run(check_receive_address(ctx.obj.store, ctx.obj.node(), entry.account.address))
     ctx.obj.emit(entry.account.model_dump())
     if qr and not ctx.obj.as_json:
-        graphic = qrcode.QRCode(border=2)
-        graphic.add_data(entry.account.address)
-        output = io.StringIO()
-        graphic.print_ascii(out=output, tty=False)
-        Console().print(output.getvalue(), markup=False, highlight=False)
+        Console().print(address_qr(entry.account.address), markup=False, highlight=False)
 
 
 @accounts.command("create-hybrid")
@@ -221,8 +223,6 @@ def create_hybrid(
 @accounts.command("export-authority")
 def export_authority(ctx: typer.Context, sender: str, out: Annotated[Path, typer.Option()]) -> None:
     """Export the committed authority from your verifying RPC for offline approval."""
-    import asyncio
-
     from pydantic import TypeAdapter
 
     from .chain import current_authority
@@ -250,8 +250,6 @@ def submit_account_operation(
     address: Annotated[str, typer.Option()],
     wait: Annotated[float, typer.Option(min=0.1, max=120)] = 12,
 ) -> None:
-    import asyncio
-
     from .hybrid_transitions import relay_transition
 
     ctx.obj.finality(
@@ -264,8 +262,6 @@ def submit_account_operation(
 
 
 def remember_current(ctx, trusted: AccountAuthority) -> None:
-    from .activity import remember_authority
-
     with ctx.obj.store.transaction(write=True) as db:
         remember_authority(db, trusted.network, trusted.sender, trusted)
 

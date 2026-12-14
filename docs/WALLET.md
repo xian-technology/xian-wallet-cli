@@ -32,8 +32,16 @@ come from an independent source.
 ```sh
 xian-wallet account register registration.json --address "$ADDRESS"
 xian-wallet account export-authority "$ADDRESS" --out authority.json
+xian-wallet account watch primary "$ADDRESS"
+xian-wallet receive primary --qr
 xian-wallet prepare --from "$ADDRESS" --to "$RECIPIENT" --amount 1 --out proposal.json
 ```
+
+Public receive and the dashboard query the selected synced node. Under
+strict policy, an unregistered address cannot spend and the wallet withholds
+its receive address and QR. A watch entry only tracks the address. Verify
+custody against the exported record before accepting funds. Use
+`account list` for offline inventory without a registration check.
 
 Transfer the authority file to the offline wallet through an independently
 authenticated channel. Obtain a fresh file after rotation, recovery or a

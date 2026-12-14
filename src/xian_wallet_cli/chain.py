@@ -461,7 +461,7 @@ async def current_authority(rpc: TransferNetwork, network: Network, sender: str)
     if record is None:
         if version == 1:
             return None
-        raise WalletError("missing_authority", "The sender has no registered hybrid authority.")
+        raise WalletError("missing_authority", "This address has no registered hybrid authority.")
     return AccountAuthority(network=network, sender=sender, policy=policy, record=record)
 
 

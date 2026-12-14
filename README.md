@@ -39,6 +39,12 @@ to `$XDG_STATE_HOME/xian-wallet` or `~/.local/state/xian-wallet`.
 
 ## Accounts and networks
 
+On a strict network, follow [Hybrid account setup](docs/WALLET.md#hybrid-accounts)
+before accepting funds. Only prefund the registration fee at the address
+from `account create-hybrid`. A mnemonic account cannot enroll on a strict chain.
+
+On a network that permits classical accounts, start with a mnemonic.
+
 ```sh
 xian-wallet account create primary
 xian-wallet account backup primary --out primary.backup.json
@@ -47,6 +53,11 @@ xian-wallet ui
 ```
 
 ![The Accounts tab shows a demo balance, public address, and receive QR code](https://raw.githubusercontent.com/xian-technology/xian-wallet-cli/main/docs/screenshots/account-overview.png)
+
+`receive NAME` and the Accounts tab check the selected synced node before
+displaying a public receive address or QR. Strict networks require a registered
+hybrid account. Confirm you have the matching keys separately, especially for
+watch-only accounts. `account list` shows your local address inventory offline.
 
 Use `account restore NAME --mnemonic-file FILE --index INDEX` for the same
 mnemonic-derived address as the browser and mobile wallets. Use

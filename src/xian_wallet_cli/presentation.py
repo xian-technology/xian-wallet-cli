@@ -1,8 +1,10 @@
 """The shared transaction review for terminal and full-screen use."""
 
+import io
 import json
 from datetime import UTC, datetime
 
+import qrcode
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -16,6 +18,14 @@ from .chain import now
 from .domain import Plan, PrivatePlan, Proposal, native_pool_operation, require_simulatable
 
 ACCENT = "#adff2f"
+
+
+def address_qr(address: str) -> str:
+    graphic = qrcode.QRCode(border=2)
+    graphic.add_data(address)
+    output = io.StringIO()
+    graphic.print_ascii(out=output, tty=False)
+    return output.getvalue()
 
 
 def expiry_text(plan: Proposal) -> str:

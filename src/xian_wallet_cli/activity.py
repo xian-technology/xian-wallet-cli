@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from .chain import Finality, now
+from .chain import Finality, TransferNetwork, current_authority, now
 from .domain import (
     NATIVE_POOL,
     AccountAuthority,
@@ -73,6 +73,14 @@ def remember_authority(db, network, sender, current):
             "INSERT OR REPLACE INTO records VALUES ('hybrid-authority', ?, ?)",
             (key, current.model_dump_json()),
         )
+
+
+async def check_receive_address(store: Store, node: TransferNetwork, address: str) -> None:
+    """Require a registered address under strict policy and honor local rollback checks."""
+    network = await node.identity()
+    authority = await current_authority(node, network, address)
+    with store.transaction(write=True) as db:
+        remember_authority(db, network, address, authority)
 
 
 def sign_once(
