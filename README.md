@@ -15,7 +15,7 @@ uv tool install xian-tech-wallet-cli
 xian-wallet --help
 ```
 
-The source checkout can build the matching `@xian-tech/client` 0.5.0 engine
+The source checkout can build the matching `@xian-tech/client` 0.5.1 engine
 with Git, Node.js 24 and npm. Choose a new local directory.
 
 ```sh

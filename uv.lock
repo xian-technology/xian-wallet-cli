@@ -775,14 +775,14 @@ wheels = [
 
 [[package]]
 name = "xian-tech-accounts"
-version = "0.2.0"
+version = "0.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pynacl" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ff/64/31d03298d93f0e8aaeb577b294e8f6998b5d7ecd8f616e769136dec44edc/xian_tech_accounts-0.2.0.tar.gz", hash = "sha256:bc6860fef40316c4e0df3c9312c4e4aae5006b23a26452cea42d239ed658ed04", size = 8276, upload-time = "2026-12-12T20:43:30.885Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/11/a4/f101751b71dd04598a50cf5e5ceaac2403820a60128d8010b3d0f6d6b9ee/xian_tech_accounts-0.2.1.tar.gz", hash = "sha256:4c89d461f57d97101cd38c5aa11152bb71443c7bbe453414bb771f3a3ccaf78c", size = 8374, upload-time = "2026-12-17T01:28:48.935Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/84/25715abed2c160acec89d0db001b819902d00497bd3cc882a64f3abc0cbe/xian_tech_accounts-0.2.0-py3-none-any.whl", hash = "sha256:bc5f3047b54d6731c0f511e624c2d123802c4fa49f0d89246f1333d32ab43bac", size = 6869, upload-time = "2026-12-12T20:43:29.854Z" },
+    { url = "https://files.pythonhosted.org/packages/24/cc/a41771b176dc57c6f53a4c7505d498418094bc758ca30f0fef2e8fd89e3e/xian_tech_accounts-0.2.1-py3-none-any.whl", hash = "sha256:d3585e187cd157d453993781c20dffd20928735fd1179b9fb4e4b971005a732e", size = 6883, upload-time = "2026-12-17T01:28:47.774Z" },
 ]
 
 [package.optional-dependencies]
@@ -792,7 +792,7 @@ hybrid = [
 
 [[package]]
 name = "xian-tech-py"
-version = "0.7.0"
+version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -800,9 +800,9 @@ dependencies = [
     { name = "xian-tech-accounts" },
     { name = "xian-tech-runtime-types" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/30/c8/5e2e534a778399e09d8d1c3f9bb4c71dd93163415425baa4a131c67b2756/xian_tech_py-0.7.0.tar.gz", hash = "sha256:0628832e5562cf40ada0e2a460ffea2cce15fa962a8dcd3fb18e71033bbdcf53", size = 73525, upload-time = "2026-12-12T20:50:54.945Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d9/71/aea62ec043cb1e693d64874c9c9ea4f40e553a5d7efc69cd6a79b79d1a01/xian_tech_py-0.7.1.tar.gz", hash = "sha256:eb03040cdc2ace67939003a697c0ec743d475618b73ac7819a012fbea04b028c", size = 73660, upload-time = "2026-12-17T01:39:24.48Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c2/d8/7c1d8872cae27c31e5212e1572bf6b9b546aae09aeaebc548469ac3efc65/xian_tech_py-0.7.0-py3-none-any.whl", hash = "sha256:694124fc5e10c6b4c1c5863618fb8d69f0997112aec2404cfda8c1a6167de2ed", size = 71176, upload-time = "2026-12-12T20:50:53.851Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/dd/c54fb4e672431d0310169f12b0f30ae1f4032b1e8c487f2f628e39b7e9e2/xian_tech_py-0.7.1-py3-none-any.whl", hash = "sha256:6d9c3c019c383a14edc180bc4c096a51d252c1ff7d3808040b9ceb68b6a33495", size = 71307, upload-time = "2026-12-17T01:39:23.273Z" },
 ]
 
 [package.optional-dependencies]
@@ -816,16 +816,16 @@ hybrid = [
 
 [[package]]
 name = "xian-tech-runtime-types"
-version = "0.1.6"
+version = "0.1.7"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/28/b1/8fb1ec04d5efa26116573553f323a130a7c0479d1d931eb3b88bf3ca474a/xian_tech_runtime_types-0.1.6.tar.gz", hash = "sha256:b331be40daf4549655164a92bce0c8c805e13de398849d6140029e257ef47d91", size = 24865, upload-time = "2026-11-17T21:49:25.496Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/93/65/cc367022d0f7e8f68d72ba973da948b9e523d49c76b46b50406e5c41ebfe/xian_tech_runtime_types-0.1.7.tar.gz", hash = "sha256:803135177d047910c7c4f7922d7da604d668082408a0138369661c49530860f7", size = 25006, upload-time = "2026-12-17T01:31:22.24Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6b/82/63ab179fe3b72ac5e921bb02950efa76b8ff45c8d31d1b83314823687602/xian_tech_runtime_types-0.1.6-py3-none-any.whl", hash = "sha256:0a9884d842d04133dc62df53a8d5b6916853b36435546535d949d02f535e76f1", size = 24859, upload-time = "2026-11-17T21:49:24.296Z" },
+    { url = "https://files.pythonhosted.org/packages/02/81/c6db00467772a30e5d2fc089a122a11c276f86a6f5e6bd8c9145efd73293/xian_tech_runtime_types-0.1.7-py3-none-any.whl", hash = "sha256:da3d60cc89577ead6463266230a63095312230e8773845dc7e4df311f3a868cf", size = 24953, upload-time = "2026-12-17T01:31:21.157Z" },
 ]
 
 [[package]]
 name = "xian-tech-wallet-cli"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -857,9 +857,9 @@ requires-dist = [
     { name = "rich", specifier = ">=14,<16" },
     { name = "textual", specifier = ">=6,<9" },
     { name = "typer", specifier = ">=0.29.3,<1" },
-    { name = "xian-tech-accounts", extras = ["hybrid"], specifier = ">=0.2.0,<0.3" },
-    { name = "xian-tech-py", extras = ["hd", "hybrid"], specifier = ">=0.7.0,<0.8" },
-    { name = "xian-tech-runtime-types", specifier = ">=0.1.6,<0.2" },
+    { name = "xian-tech-accounts", extras = ["hybrid"], specifier = ">=0.2.1,<0.3" },
+    { name = "xian-tech-py", extras = ["hd", "hybrid"], specifier = ">=0.7.1,<0.8" },
+    { name = "xian-tech-runtime-types", specifier = ">=0.1.7,<0.2" },
     { name = "yarl", specifier = ">=1.20,<2" },
 ]
 

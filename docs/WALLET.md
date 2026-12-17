@@ -205,7 +205,7 @@ backup. The public fee-paying account signs each outer transaction. Its address
 and network connection are visible. Deposits disclose their amount and
 withdrawals disclose their amount and public destination.
 
-Build the pinned `@xian-tech/client` 0.5.0 engine using the
+Build the pinned `@xian-tech/client` 0.5.1 engine using the
 [source installation instructions](../README.md#install) and keep its
 `xian-matrict-wallet` executable on PATH. The executable loads the packaged
 WASM prover locally. Select a profile pinned to your own verifying node.
