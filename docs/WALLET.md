@@ -217,7 +217,7 @@ paid-metered fee policy. Choose at most the chain’s current per-transaction
 chi limit. The wallet bounds its public allowance estimate by the same policy.
 You can inspect a previously prepared proposal offline with `preview`.
 The backend scans the full committed note and serial lists, with bounded
-pages and checks against CometBFT headers. The full node supplies application
+pages and checks against block headers. The full node supplies application
 state. Saving a first-block hash alone does not authenticate arbitrary RPC
 answers. Proof generation and decryption use the owner's machine.
 
