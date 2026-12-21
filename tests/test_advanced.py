@@ -141,5 +141,5 @@ def test_x402_checks_the_selected_token_before_reading_its_nonce():
         return
     assert asyncio.run(payment_nonce(Node(), offer)) == 7
     plain = offer.model_copy(update={"asset": "con_plain"})
-    with pytest.raises(WalletError, match="XSC-006"):
+    with pytest.raises(WalletError, match="XSC-002"):
         asyncio.run(payment_nonce(Node(), plain))

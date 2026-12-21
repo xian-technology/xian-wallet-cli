@@ -188,7 +188,7 @@ async def payment_nonce(node, offer: Offer) -> int:
         node, asset=offer.asset, settlement_contract=offer.settlement
     ):
         raise WalletError(
-            "unsupported_token", "Payment requires an XSC-006 token with delegated transfers."
+            "unsupported_token", "Payment requires an XSC-002 token with delegated transfers."
         )
     return await node.state(offer.asset, "permit_nonces", offer.sender) or 0
 

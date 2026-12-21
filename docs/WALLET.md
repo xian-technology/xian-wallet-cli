@@ -197,7 +197,7 @@ Use `x402 quote URL --from ACCOUNT --to PAYEE --asset currency
 --max-amount AMOUNT --settlement CONTRACT --out offer.json` to fetch an
 exact HTTP 402 challenge. The command matches the payee, chain, asset,
 amount ceiling, settlement contract and exact HTTPS or loopback resource.
-For a custom XSC-006 token, replace `--asset currency` with its deployed
+For a custom XSC-002 token, replace `--asset currency` with its deployed
 contract name, such as `--asset con_shop`. Quote the maximum in that token's
 units. The settlement contract must support the selected token.
 Approve with `x402 approve offer.json --active-backup FILE --out payment.json`.
