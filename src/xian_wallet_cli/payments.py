@@ -1,4 +1,4 @@
-"""Review, sign and relay native Xian x402 exact GET payments."""
+"""Review, sign and relay Xian x402 exact GET payments."""
 
 import asyncio
 import hashlib
@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import typer
 from aiohttp import ClientError, ClientSession, ClientTimeout
 from pydantic import field_validator
+from xian_py import x402
 from xian_py.transaction import canonical_json
 from xian_py.x402 import (
     PAYMENT_REQUIRED_HEADER,
@@ -172,11 +173,24 @@ def quote(
 
 
 def require_permit_sdk() -> None:
-    if not hasattr(hybrid_sdk().HybridWallet, "sign_permit"):
+    if not hasattr(hybrid_sdk().HybridWallet, "sign_permit") or not hasattr(
+        x402, "supports_x402_token"
+    ):
         raise WalletError(
             "permit_sdk_required",
             "Install xian-tech-py[hybrid] with account-based permit support for x402.",
         )
+
+
+async def payment_nonce(node, offer: Offer) -> int:
+    require_permit_sdk()
+    if not await x402.supports_x402_token(
+        node, asset=offer.asset, settlement_contract=offer.settlement
+    ):
+        raise WalletError(
+            "unsupported_token", "Payment requires an XSC-006 token with delegated transfers."
+        )
+    return await node.state(offer.asset, "permit_nonces", offer.sender) or 0
 
 
 def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402PaymentPayload:
@@ -242,7 +256,7 @@ def approve(
     authority = asyncio.run(current_authority(node, offer.network, offer.sender))
     if authority is None:
         raise WalletError("missing_authority", "Payments require a registered account.")
-    nonce = asyncio.run(node.state(offer.asset, "permit_nonces", offer.sender)) or 0
+    nonce = asyncio.run(payment_nonce(node, offer))
     backup = credential(active_backup, password_for(ctx, password_file), "active", authority)
     wallet = active_signer_for(offer, hybrid_sdk().HybridWallet(backup), authority)
     result = sign_offer(ctx.obj.store, offer, wallet, nonce)
@@ -299,13 +313,13 @@ def submit(
         {
             "http_status": status,
             "payment_id": approved.payment_id,
-            "settlement": settlement_response(headers, approved.payment_id),
+            "settlement": settlement_response(headers, approved.payment_id, approved.asset),
             "output": str(out),
         }
     )
 
 
-def settlement_response(headers, payment_id: str) -> dict | None:
+def settlement_response(headers, payment_id: str, asset: str) -> dict | None:
     header = headers.get(PAYMENT_RESPONSE_HEADER)
     if not header:
         return None
@@ -313,6 +327,6 @@ def settlement_response(headers, payment_id: str) -> dict | None:
         data = decode_json_header(header)
     except ValueError, TypeError:
         return None
-    if data.get("paymentId") != payment_id:
+    if data.get("paymentId") != payment_id or data.get("asset") != asset:
         return None
     return {"success": data.get("success") is True, "tx_hash": data.get("transaction")}

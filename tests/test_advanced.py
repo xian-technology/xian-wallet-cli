@@ -42,6 +42,12 @@ def test_x402_recovery_reuses_permit_and_exact_resource(tmp_path):
     assert verify_xian_x402_payment(
         proof, offer.requirements, account_record=wallet.public_record
     ).valid
+    other = offer.model_copy(update={"asset": "con_shop"})
+    other_proof = sign_offer(store, other, wallet, 4)
+    assert other_proof.asset == "con_shop"
+    assert not verify_xian_x402_payment(
+        other_proof, offer.requirements, account_record=wallet.public_record
+    ).valid
     different_resource = offer.model_copy(update={"url": "http://127.0.0.1:8012/other"})
     assert not verify_xian_x402_payment(
         proof, different_resource.requirements, account_record=wallet.public_record
@@ -87,3 +93,53 @@ def test_swap_quote_minimum_and_fee_on_transfer_guard():
     assert minimum_output(quote["quoted_output"], 100) == "3.110176727053895306078016949446"
     with pytest.raises(WalletError, match="standard transfer"):
         asyncio.run(swap_quote(Node(True), "currency", "con_token", "1.5", SENDER.public_key))
+
+
+def test_x402_receipt_requires_the_selected_token():
+    from xian_py.x402 import PAYMENT_RESPONSE_HEADER, encode_json_header
+
+    from xian_wallet_cli.payments import settlement_response
+
+    receipt = {
+        "paymentId": "pay_1234567890abcdef",
+        "asset": "con_shop",
+        "success": True,
+        "transaction": "tx",
+    }
+    headers = {PAYMENT_RESPONSE_HEADER: encode_json_header(receipt)}
+    assert settlement_response(headers, receipt["paymentId"], "currency") is None
+    assert settlement_response(headers, receipt["paymentId"], "con_shop")["tx_hash"] == "tx"
+
+
+def test_x402_checks_the_selected_token_before_reading_its_nonce():
+    from xian_wallet_cli.payments import payment_nonce
+
+    class Node:
+        async def call(self, contract, function, args):
+            assert (contract, function) == ("con_settlement", "supports_token")
+            return args == {"token_contract": "con_shop"}
+
+        async def state(self, contract, key, sender):
+            assert (contract, key, sender) == ("con_shop", "permit_nonces", SENDER.public_key)
+            return 7
+
+    offer = Offer(
+        network=NET,
+        url="http://127.0.0.1:8012/report",
+        asset="con_shop",
+        amount="0.25",
+        pay_to=RECIPIENT,
+        settlement="con_settlement",
+        sender=SENDER.public_key,
+        expires_at=now() + 180,
+    )
+    from xian_py import x402
+
+    if not hasattr(x402, "supports_x402_token"):
+        with pytest.raises(WalletError, match="account-based permit support"):
+            asyncio.run(payment_nonce(Node(), offer))
+        return
+    assert asyncio.run(payment_nonce(Node(), offer)) == 7
+    plain = offer.model_copy(update={"asset": "con_plain"})
+    with pytest.raises(WalletError, match="XSC-006"):
+        asyncio.run(payment_nonce(Node(), plain))

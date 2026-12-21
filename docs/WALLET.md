@@ -188,8 +188,8 @@ disconnects the active sessions.
 
 ## x402 payments
 
-Use an SDK with `HybridWallet.sign_permit`. The 0.7.1 release predates this
-method. In a sibling checkout, run wallet commands with
+Use an SDK with `HybridWallet.sign_permit` and `supports_x402_token`.
+The 0.7.1 release predates these methods. In a sibling checkout, run wallet commands with
 `uv run --with-editable "../xian-py[hybrid]" xian-wallet` while testing
 the coordinated update. Older SDKs cannot approve or submit these payments.
 
@@ -197,9 +197,13 @@ Use `x402 quote URL --from ACCOUNT --to PAYEE --asset currency
 --max-amount AMOUNT --settlement CONTRACT --out offer.json` to fetch an
 exact HTTP 402 challenge. The command matches the payee, chain, asset,
 amount ceiling, settlement contract and exact HTTPS or loopback resource.
+For a custom XSC-006 token, replace `--asset currency` with its deployed
+contract name, such as `--asset con_shop`. Quote the maximum in that token's
+units. The settlement contract must support the selected token.
 Approve with `x402 approve offer.json --active-backup FILE --out payment.json`.
-Use the registered payer's encrypted active backup. Approval reads the current
-account epoch and currency permit nonce from the node.
+Use the registered payer's encrypted active backup. Approval checks token
+support and reads the current account epoch and that token's permit nonce
+from the node.
 The agent runs `x402 submit offer.json payment.json --out response.data`.
 The same signed payment ID can be retried if the resource response is lost.
 This flow uses GET resources and the SDK's Xian x402 v2 exact profile.
