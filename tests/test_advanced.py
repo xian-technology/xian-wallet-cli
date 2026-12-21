@@ -33,10 +33,6 @@ def test_x402_recovery_reuses_permit_and_exact_resource(tmp_path):
         sender=wallet.public_key,
         expires_at=now() + 180,
     )
-    if not hasattr(HybridWallet, "sign_permit"):
-        with pytest.raises(WalletError, match="account-based permit support"):
-            sign_offer(store, offer, wallet, 4)
-        return
     proof = sign_offer(store, offer, wallet, 4)
     assert sign_offer(store, offer, wallet, 4) == proof
     assert verify_xian_x402_payment(
@@ -133,12 +129,6 @@ def test_x402_checks_the_selected_token_before_reading_its_nonce():
         sender=SENDER.public_key,
         expires_at=now() + 180,
     )
-    from xian_py import x402
-
-    if not hasattr(x402, "supports_x402_token"):
-        with pytest.raises(WalletError, match="account-based permit support"):
-            asyncio.run(payment_nonce(Node(), offer))
-        return
     assert asyncio.run(payment_nonce(Node(), offer)) == 7
     plain = offer.model_copy(update={"asset": "con_plain"})
     with pytest.raises(WalletError, match="XSC-002"):

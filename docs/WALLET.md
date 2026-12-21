@@ -56,8 +56,10 @@ xian-wallet submit proposal.json --approval approval.json
 ```
 
 The signature on the full proposal binds its network fingerprint, expiry,
-estimated cost and maximum cost. A separate signature binds the exact chain
-transaction. Submission checks both against the current registered active
+estimated cost and maximum cost. It is signed with the active keys in the
+signing role `wallet_approval`, so it never verifies as a transaction.
+Approvals made by earlier wallet versions are refused; approve the proposal
+again. A separate signature binds the exact chain transaction. Submission checks both against the current registered active
 keys. Each wallet remembers the strongest policy and latest epoch it has seen
 for a sender on that network. Hybrid active backups support reviewed
 transaction approval. XSC-002 account permits and x402 payments are hybrid

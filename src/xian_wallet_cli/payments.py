@@ -11,7 +11,6 @@ from urllib.parse import urlsplit
 import typer
 from aiohttp import ClientError, ClientSession, ClientTimeout
 from pydantic import field_validator
-from xian_py import x402
 from xian_py.transaction import canonical_json
 from xian_py.x402 import (
     PAYMENT_REQUIRED_HEADER,
@@ -22,6 +21,7 @@ from xian_py.x402 import (
     XianX402PaymentRequirement,
     decode_json_header,
     sign_xian_x402_payment,
+    supports_x402_token,
     verify_xian_x402_payment,
 )
 from yarl import URL
@@ -172,21 +172,8 @@ def quote(
     ctx.obj.emit({**offer.model_dump(), "offer_id": offer.offer_id})
 
 
-def require_permit_sdk() -> None:
-    if not hasattr(hybrid_sdk().HybridWallet, "sign_permit") or not hasattr(
-        x402, "supports_x402_token"
-    ):
-        raise WalletError(
-            "permit_sdk_required",
-            "Install xian-tech-py[hybrid] with account-based permit support for x402.",
-        )
-
-
 async def payment_nonce(node, offer: Offer) -> int:
-    require_permit_sdk()
-    if not await x402.supports_x402_token(
-        node, asset=offer.asset, settlement_contract=offer.settlement
-    ):
+    if not await supports_x402_token(node, asset=offer.asset, settlement_contract=offer.settlement):
         raise WalletError(
             "unsupported_token", "Payment requires an XSC-002 token with delegated transfers."
         )
@@ -194,7 +181,6 @@ async def payment_nonce(node, offer: Offer) -> int:
 
 
 def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402PaymentPayload:
-    require_permit_sdk()
     if offer.expires_at <= now() or offer.expires_at > now() + 300:
         raise WalletError("offer_expired", "The payment offer is outside its approval window.")
     if wallet.public_key != offer.sender:
@@ -244,7 +230,6 @@ def approve(
     yes: bool = False,
 ) -> None:
     """Sign exactly one reviewed resource, amount and permit."""
-    require_permit_sdk()
     offer = load_document(offer_file, Offer)
     payment_url(offer.url)
     owner_review(
@@ -274,7 +259,6 @@ def submit(
     out: Annotated[Path, typer.Option()],
 ) -> None:
     """Relay the signed payment and save the resource without the payer's key."""
-    require_permit_sdk()
     offer = load_document(offer_file, Offer)
     url = payment_url(offer.url)
     if out.exists() or out.is_symlink():

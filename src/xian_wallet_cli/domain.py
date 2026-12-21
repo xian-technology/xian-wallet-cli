@@ -66,7 +66,8 @@ def hybrid_sdk():
         return hybrid
     except ImportError as exc:
         raise WalletError(
-            "hybrid_sdk_required", "Install the coordinated xian-tech-py[hybrid] 0.6 SDK."
+            "hybrid_sdk_required",
+            "Install the wallet with its required xian-tech-py[hybrid] dependencies.",
         ) from exc
 
 

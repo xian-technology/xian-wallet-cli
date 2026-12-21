@@ -109,7 +109,7 @@ def test_review_uses_separate_committed_authority_and_blocks_legacy_proof(tmp_pa
     from time import time
 
     from xian_py.account_master import account_backup_from_master, create_account_master
-    from xian_py.hybrid import encrypt_backup
+    from xian_py.hybrid import HybridWallet, encrypt_backup
     from xian_py.wallet import Wallet
 
     from xian_wallet_cli import cli
@@ -215,6 +215,16 @@ def test_review_uses_separate_committed_authority_and_blocks_legacy_proof(tmp_pa
     forged = proof.model_copy(update={"transaction_signature": proof.approval_signature})
     forged_file.write_text(forged.model_dump_json())
     assert invoke("submit", proposal, "--approval", forged_file).exit_code == 2
+    assert len(received) == 1
+    # Approvals have their own signing role: one signed with the transaction
+    # role over the proposal digest (the pre-role domain included) is refused.
+    signer = HybridWallet(backup)
+    digest = bytes.fromhex(proof.proposal_id)
+    for signed in (digest, b"XIAN-WALLET-APPROVAL\0v1" + digest):
+        transaction_role = signer._sign_payload(signed).hex()
+        forged = proof.model_copy(update={"approval_signature": transaction_role})
+        forged_file.write_text(forged.model_dump_json())
+        assert invoke("submit", proposal, "--approval", forged_file).exit_code == 2
     assert len(received) == 1
     # A different record returned by the trusted node invalidates old signed artifacts.
     node.record = {**backup["record"], "epoch": 4}
