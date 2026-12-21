@@ -26,18 +26,27 @@ from xian_py.x402 import (
 from yarl import URL
 
 from .accounts_cli import PasswordFile, password_for
-from .chain import now
+from .chain import current_authority, now
 from .chain_apps import owner_review
-from .domain import Address, Contract, Document, Network, WalletError, exact_amount
+from .domain import (
+    Address,
+    Contract,
+    Document,
+    Network,
+    WalletError,
+    active_signer_for,
+    exact_amount,
+    hybrid_sdk,
+)
 from .files import load_document, write_new, write_new_bytes
+from .hybrid_transitions import credential
 from .profiles import resolve_address
-from .vault import AccountBackup
 
 payments = typer.Typer(no_args_is_help=True, help="Approve and relay exact x402 GET payments.")
 
 
 class Offer(Document):
-    version: Literal["xian-wallet-x402-v1"] = "xian-wallet-x402-v1"
+    version: Literal["xian-wallet-x402-v2"] = "xian-wallet-x402-v2"
     network: Network
     url: str
     asset: Contract
@@ -162,12 +171,30 @@ def quote(
     ctx.obj.emit({**offer.model_dump(), "offer_id": offer.offer_id})
 
 
+def require_permit_sdk() -> None:
+    if not hasattr(hybrid_sdk().HybridWallet, "sign_permit"):
+        raise WalletError(
+            "permit_sdk_required",
+            "Install xian-tech-py[hybrid] with account-based permit support for x402.",
+        )
+
+
 def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402PaymentPayload:
+    require_permit_sdk()
     if offer.expires_at <= now() or offer.expires_at > now() + 300:
         raise WalletError("offer_expired", "The payment offer is outside its approval window.")
     if wallet.public_key != offer.sender:
         raise WalletError("wrong_signer", "The signing key does not match the payer.")
-    key = f"{offer.network.chain_id}/{offer.network.first_block_hash}/{offer.sender}/{permit_nonce}"
+    if (
+        not isinstance(wallet, hybrid_sdk().HybridWallet)
+        or wallet.chain_id != offer.network.chain_id
+    ):
+        raise WalletError("wrong_signer", "A registered active account on this chain is required.")
+    epoch = wallet.public_record["epoch"]
+    key = (
+        f"{offer.network.chain_id}/{offer.network.first_block_hash}/"
+        f"{offer.asset}/{offer.sender}/{epoch}/{permit_nonce}"
+    )
     payment_id = "pay_" + offer.offer_id.lower()[:32]
     with store.transaction(write=True) as db:
         saved = db.execute(
@@ -197,12 +224,13 @@ def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402Paymen
 def approve(
     ctx: typer.Context,
     offer_file: Path,
-    account: Annotated[str, typer.Option()],
+    active_backup: Annotated[Path, typer.Option()],
     out: Annotated[Path, typer.Option()],
     password_file: PasswordFile = None,
     yes: bool = False,
 ) -> None:
     """Sign exactly one reviewed resource, amount and permit."""
+    require_permit_sdk()
     offer = load_document(offer_file, Offer)
     payment_url(offer.url)
     owner_review(
@@ -211,9 +239,12 @@ def approve(
     node = ctx.obj.node()
     if asyncio.run(node.identity()) != offer.network:
         raise WalletError("network_mismatch", "The payment is for a different network.")
-    nonce = asyncio.run(node.state("permit_authorizer", "nonces", offer.sender)) or 0
-    entry = ctx.obj.store.read("account", account, AccountBackup)
-    wallet = entry.unlock(password_for(ctx, password_file))
+    authority = asyncio.run(current_authority(node, offer.network, offer.sender))
+    if authority is None:
+        raise WalletError("missing_authority", "Payments require a registered account.")
+    nonce = asyncio.run(node.state(offer.asset, "permit_nonces", offer.sender)) or 0
+    backup = credential(active_backup, password_for(ctx, password_file), "active", authority)
+    wallet = active_signer_for(offer, hybrid_sdk().HybridWallet(backup), authority)
     result = sign_offer(ctx.obj.store, offer, wallet, nonce)
     write_new(out, json.dumps(result.to_dict(), indent=2) + "\n")
     ctx.obj.emit(
@@ -229,14 +260,23 @@ def submit(
     out: Annotated[Path, typer.Option()],
 ) -> None:
     """Relay the signed payment and save the resource without the payer's key."""
+    require_permit_sdk()
     offer = load_document(offer_file, Offer)
     url = payment_url(offer.url)
     if out.exists() or out.is_symlink():
         raise WalletError("file_exists", "The resource output already exists.")
+    node = ctx.obj.node()
+    if asyncio.run(node.identity()) != offer.network:
+        raise WalletError("network_mismatch", "The payment is for a different network.")
+    authority = asyncio.run(current_authority(node, offer.network, offer.sender))
+    if authority is None:
+        raise WalletError("missing_authority", "Payments require a registered account.")
     try:
         with approval_file.open("rb") as stream:
             approved = XianX402PaymentPayload.from_dict(json.loads(stream.read(16_385)))
-        checked = verify_xian_x402_payment(approved, offer.requirements)
+        checked = verify_xian_x402_payment(
+            approved, offer.requirements, account_record=authority.record
+        )
     except (ValueError, TypeError, KeyError) as exc:
         raise WalletError("invalid_payment", "Could not verify the x402 approval file.") from exc
     if checked.valid is not True or approved.payer != offer.sender:

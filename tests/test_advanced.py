@@ -16,6 +16,12 @@ RECIPIENT = Wallet("20" * 32).public_key
 
 
 def test_x402_recovery_reuses_permit_and_exact_resource(tmp_path):
+    from xian_py.account_master import account_backup_from_master, create_account_master
+    from xian_py.hybrid import HybridWallet
+
+    wallet = HybridWallet(
+        account_backup_from_master(create_account_master(NET.chain_id, policy_version=2), "active")
+    )
     store = Store(tmp_path / "wallet")
     offer = Offer(
         network=NET,
@@ -24,16 +30,24 @@ def test_x402_recovery_reuses_permit_and_exact_resource(tmp_path):
         amount="0.25",
         pay_to=RECIPIENT,
         settlement="x402_settlement",
-        sender=SENDER.public_key,
+        sender=wallet.public_key,
         expires_at=now() + 180,
     )
-    proof = sign_offer(store, offer, SENDER, 4)
-    assert sign_offer(store, offer, SENDER, 4) == proof
-    assert verify_xian_x402_payment(proof, offer.requirements).valid
+    if not hasattr(HybridWallet, "sign_permit"):
+        with pytest.raises(WalletError, match="account-based permit support"):
+            sign_offer(store, offer, wallet, 4)
+        return
+    proof = sign_offer(store, offer, wallet, 4)
+    assert sign_offer(store, offer, wallet, 4) == proof
+    assert verify_xian_x402_payment(
+        proof, offer.requirements, account_record=wallet.public_record
+    ).valid
     different_resource = offer.model_copy(update={"url": "http://127.0.0.1:8012/other"})
-    assert not verify_xian_x402_payment(proof, different_resource.requirements).valid
+    assert not verify_xian_x402_payment(
+        proof, different_resource.requirements, account_record=wallet.public_record
+    ).valid
     with pytest.raises(WalletError, match="permit nonce"):
-        sign_offer(store, different_resource, SENDER, 4)
+        sign_offer(store, different_resource, wallet, 4)
 
 
 def test_http_payment_rejects_cleartext_remote_and_url_controls():
