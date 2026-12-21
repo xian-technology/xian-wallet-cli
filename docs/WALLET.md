@@ -60,8 +60,9 @@ estimated cost and maximum cost. A separate signature binds the exact chain
 transaction. Submission checks both against the current registered active
 keys. Each wallet remembers the strongest policy and latest epoch it has seen
 for a sender on that network. Hybrid active backups support reviewed
-transaction approval. Agent grants, message signing and external permit
-formats still use their own classical authority models.
+transaction approval. XSC-002 account permits and x402 payments are hybrid
+`contract_proof` proofs signed with the active keys. Agent grants and message
+signing still use their own classical authority models.
 
 To change both key pairs, export fresh authority and obtain the next committed
 nonce from your verifying node. On the offline machine, authorize either
