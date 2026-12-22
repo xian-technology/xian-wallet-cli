@@ -15,7 +15,7 @@ from .activity import Activity, Journal, check_receive_address
 from .chain import now, signing_fee_limit
 from .domain import WalletError
 from .permissions import Request, decide
-from .presentation import address_qr, primary_detail, rows
+from .presentation import address_qr, primary_detail, rows, visible
 from .private_cli import WORKFLOWS
 from .vault import AccountBackup
 
@@ -87,7 +87,7 @@ class InboxReview(ModalScreen[bool]):
 
     def show_sign_error(self, error: str) -> None:
         self.set_signing(False)
-        self.query_one("#review-error", Static).update(Text(error))
+        self.query_one("#review-error", Static).update(Text(visible(error)))
 
 
 class WalletApp(App):
@@ -183,7 +183,7 @@ class WalletApp(App):
         try:
             await check_receive_address(self.store, self.node_factory(), account.address)
         except WalletError as error:
-            receive = str(error)
+            receive = visible(error)
         except XianException, OSError, ValueError:
             receive = "Receive address unavailable. Check your selected node."
         else:

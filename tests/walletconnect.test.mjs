@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { permits, reviewedNamespaces } from "../src/xian_wallet_cli/walletconnect/policy.mjs";
+import { permits, reviewedNamespaces, shown } from "../src/xian_wallet_cli/walletconnect/policy.mjs";
 
 const chain = "xian:local-test";
 const account = "a".repeat(64);
@@ -39,4 +39,10 @@ test("a scope the WalletConnect SDK moved to optional is reviewed", () => {
     { xian: { chains: ["xian:other"], methods: ["xian_sendCall"] } }, { xian: { chains: [chain], methods: ["unknown"] } }]) {
     assert.throws(() => reviewedNamespaces({ optionalNamespaces }, chain, account), /explicit/);
   }
+});
+
+test("a site's address cannot steer the terminal", () => {
+  assert.equal(shown("https://a.example\u009b2J\u202e\x1b[2J\n"), '"https://a.example\\u009b2J\\u202e\\u001b[2J\\n"');
+  assert.equal(shown(undefined), '""');
+  assert.equal(shown("a".repeat(400)).length, 300);
 });

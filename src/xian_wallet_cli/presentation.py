@@ -28,6 +28,14 @@ def address_qr(address: str) -> str:
     return output.getvalue()
 
 
+def visible(value: object) -> str:
+    """Outside text for one terminal field. Escape what steers a terminal or cannot be seen."""
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode()
+        for char in str(value)
+    )
+
+
 def expiry_text(plan: Proposal) -> str:
     return datetime.fromtimestamp(plan.expires_at, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
@@ -66,11 +74,11 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
     if plan.contract == "con_dex" and plan.function == "swapExactTokenForToken":
         return (
             "Review swap",
-            f"{wire_amount(args.get('amountIn'))} {args.get('src')}",
+            f"{wire_amount(args.get('amountIn'))} {visible(args.get('src'))}",
             [
                 ("Minimum received", wire_amount(args.get("amountOutMin"))),
-                ("Recipient", str(args.get("to"))),
-                ("Pair", str(args.get("pair"))),
+                ("Recipient", visible(args.get("to"))),
+                ("Pair", visible(args.get("pair"))),
             ],
         )
     if plan.function == "approve" and set(args) == {"amount", "to"}:
@@ -78,15 +86,15 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
             "Review allowance",
             f"{wire_amount(args['amount'])} {plan.contract}",
             [
-                ("Spender", str(args["to"])),
+                ("Spender", visible(args["to"])),
             ],
         )
     if plan.function == "transfer" and set(args) == {"token_id", "to"}:
         return (
             "Review NFT transfer",
-            f"{plan.contract} / {args['token_id']}",
+            f"{plan.contract} / {visible(args['token_id'])}",
             [
-                ("To", str(args["to"])),
+                ("To", visible(args["to"])),
             ],
         )
     if plan.function == "transfer" and set(args) == {"amount", "to"}:
@@ -94,7 +102,7 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
             "Review token transfer",
             f"{wire_amount(args['amount'])} {plan.contract}",
             [
-                ("To", str(args["to"])),
+                ("To", visible(args["to"])),
             ],
         )
     return "Review contract call", f"{plan.contract}.{plan.function}", []
@@ -102,8 +110,8 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
 
 def wire_amount(value) -> str:
     if isinstance(value, dict) and set(value) == {"__fixed__"}:
-        return str(value["__fixed__"])
-    return str(value)
+        value = value["__fixed__"]
+    return visible(value)
 
 
 def action_title(plan: Proposal) -> str:

@@ -45,7 +45,7 @@ from .domain import (
 )
 from .files import load_document, read_key, read_private_text, write_new
 from .payments import payments
-from .presentation import ReviewApp, preview_data, render_preview
+from .presentation import ReviewApp, preview_data, render_preview, visible
 from .private_cli import Fingerprint, private
 from .profiles import Token, contacts, networks, resolve_address, resolve_rpc, tokens
 from .shielded import Authorize, ReviewOnly, shielded
@@ -75,7 +75,7 @@ class Output:
         for key, value in data.items():
             if value is not None:
                 console.print(
-                    Text(f"{key.replace('_', ' ').capitalize()}  {value}", overflow="fold")
+                    Text(f"{key.replace('_', ' ').capitalize()}  {visible(value)}", overflow="fold")
                 )
 
     def plan(self, plan: Proposal) -> None:
@@ -95,7 +95,7 @@ class Output:
         if self.as_json:
             typer.echo(json.dumps({"schema": SCHEMA, "error": {"code": code, "message": message}}))
         else:
-            Console(stderr=True).print(Text(message, style="bold red"))
+            Console(stderr=True).print(Text(visible(message), style="bold red"))
         raise typer.Exit(2)
 
 

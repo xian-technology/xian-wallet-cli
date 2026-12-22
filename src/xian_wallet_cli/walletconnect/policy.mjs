@@ -50,3 +50,7 @@ export function permits(session, chain, account, requestChain, method) {
   return requestChain === chain && supported.has(method)
     && Boolean(scope?.methods.includes(method) && scope.accounts.includes(`${chain}:${account}`));
 }
+
+// Site text for one terminal line, without characters that steer or reorder it.
+export const shown = (text) => JSON.stringify(text ?? "").slice(0, 300)
+  .replace(/[^\x20-\x7e]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);

@@ -7,7 +7,7 @@ import process from "node:process";
 import { WalletKit } from "@reown/walletkit";
 import { Core } from "@walletconnect/core";
 
-import { permits, reviewedNamespaces } from "./policy.mjs";
+import { permits, reviewedNamespaces, shown } from "./policy.mjs";
 
 const [wallet, home, network, chainId, accountName, address, uriFile] = process.argv.slice(2);
 const chain = `xian:${chainId}`;
@@ -162,7 +162,7 @@ async function handle({ method, params }) {
 kit.on("session_proposal", ({ id, params }) => serial(async () => {
   try {
     const namespaces = reviewedNamespaces(params, chain, address);
-    const peer = JSON.stringify(params.proposer.metadata.url ?? "").slice(0, 300);
+    const peer = shown(params.proposer.metadata.url);
     const text = `WalletConnect ${peer}\nChain ${chain}\nAccount ${address}\nMethods ${namespaces.xian.methods.join(", ")}`;
     if (!(await ask(text))) throw new Error("Connection declined.");
     await kit.approveSession({ id, namespaces });
@@ -178,7 +178,7 @@ kit.on("session_request", ({ id, topic, params }) => serial(async () => {
   try {
     if (!allowed) throw new Error("The request exceeds the permitted session scope.");
     if (["xian_signMessage", "xian_signTransaction", "xian_sendCall", "xian_sendTransaction"].includes(params.request.method)) {
-      const peer = JSON.stringify(session.peer?.metadata?.url ?? "").slice(0, 300);
+      const peer = shown(session.peer?.metadata?.url);
       process.stderr.write("WalletConnect request from " + peer + " via " + params.request.method + "\n");
     }
     response.result = await handle(params.request);
