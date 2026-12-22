@@ -6,13 +6,28 @@ export const supported = new Set([
 
 const supportedEvents = new Set(["accountsChanged", "chainChanged", "connect", "disconnect"]);
 
-export function reviewedNamespaces(required, chain, account) {
+const scopeChains = (key, scope) => key.includes(":") ? [key] : scope.chains ?? [];
+
+// SignClient.connect() sends a dapp's required namespaces as optional ones. Read a
+// proposal without required scope from those, less what this wallet cannot serve.
+function requestedNamespaces({ requiredNamespaces, optionalNamespaces }, chain) {
+  if (Object.keys(requiredNamespaces ?? {}).length) return requiredNamespaces;
+  return Object.fromEntries(Object.entries(optionalNamespaces ?? {})
+    .filter(([key, scope]) => key.split(":")[0] === "xian" && scopeChains(key, scope).includes(chain))
+    .map(([key, scope]) => [key, {
+      chains: [chain],
+      methods: (scope.methods ?? []).filter((method) => supported.has(method)),
+      events: (scope.events ?? []).filter((event) => supportedEvents.has(event)),
+    }]));
+}
+
+export function reviewedNamespaces(proposal, chain, account) {
   const events = new Set();
   const methods = new Set();
-  const requested = Object.entries(required ?? {});
+  const requested = Object.entries(requestedNamespaces(proposal, chain));
   if (!requested.length) throw new Error("The dapp must request an explicit Xian scope.");
   for (const [key, scope] of requested) {
-    const chains = key.includes(":") ? [key] : scope.chains ?? [];
+    const chains = scopeChains(key, scope);
     if (key.split(":")[0] !== "xian" || !chains.length || chains.some((id) => id !== chain)) {
       throw new Error("The dapp requested an unsupported network.");
     }

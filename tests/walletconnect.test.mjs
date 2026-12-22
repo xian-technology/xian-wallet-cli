@@ -7,7 +7,7 @@ const account = "a".repeat(64);
 
 test("only reviewed chains and methods are permitted", () => {
   const namespaces = reviewedNamespaces(
-    { xian: { chains: [chain], methods: ["xian_sendCall"], events: ["disconnect"] } },
+    { requiredNamespaces: { xian: { chains: [chain], methods: ["xian_sendCall"], events: ["disconnect"] } } },
     chain, account,
   );
   assert.equal(permits({ namespaces }, chain, account, chain, "xian_sendCall"), true);
@@ -15,6 +15,28 @@ test("only reviewed chains and methods are permitted", () => {
   assert.equal(permits({ namespaces }, chain, account, "xian:other", "xian_sendCall"), false);
   assert.equal(permits({ namespaces, expiry: 1 }, chain, account, chain, "xian_sendCall"), false);
   assert.equal(permits({ namespaces }, chain, "b".repeat(64), chain, "xian_sendCall"), false);
-  assert.throws(() => reviewedNamespaces({ xian: { chains: [chain], methods: ["unknown"] } }, chain, account));
-  assert.throws(() => reviewedNamespaces({ eip155: { chains: ["eip155:1"], methods: ["eth_sendTransaction"] } }, chain, account));
+  assert.throws(() => reviewedNamespaces({ requiredNamespaces: { xian: { chains: [chain], methods: ["unknown"] } } }, chain, account));
+  assert.throws(() => reviewedNamespaces({ requiredNamespaces: { eip155: { chains: ["eip155:1"], methods: ["eth_sendTransaction"] } } }, chain, account));
+});
+
+test("a scope the WalletConnect SDK moved to optional is reviewed", () => {
+  // SignClient.connect() sends every required namespace as an optional one.
+  const proposal = {
+    requiredNamespaces: {},
+    optionalNamespaces: {
+      eip155: { chains: ["eip155:1"], methods: ["eth_sendTransaction"], events: ["message"] },
+      xian: { chains: ["xian:other", chain], methods: ["xian_sendCall", "unknown"], events: ["disconnect", "unknown"] },
+      [chain]: { methods: ["xian_signMessage"] },
+    },
+  };
+  assert.deepEqual(reviewedNamespaces(proposal, chain, account), {
+    xian: {
+      accounts: [`${chain}:${account}`], chains: [chain],
+      methods: ["xian_sendCall", "xian_signMessage"], events: ["disconnect"],
+    },
+  });
+  for (const optionalNamespaces of [undefined, { eip155: { chains: [chain], methods: ["xian_sendCall"] } },
+    { xian: { chains: ["xian:other"], methods: ["xian_sendCall"] } }, { xian: { chains: [chain], methods: ["unknown"] } }]) {
+    assert.throws(() => reviewedNamespaces({ optionalNamespaces }, chain, account), /explicit/);
+  }
 });

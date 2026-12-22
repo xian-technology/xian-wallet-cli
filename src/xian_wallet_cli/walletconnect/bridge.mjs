@@ -161,7 +161,7 @@ async function handle({ method, params }) {
 
 kit.on("session_proposal", ({ id, params }) => serial(async () => {
   try {
-    const namespaces = reviewedNamespaces(params.requiredNamespaces, chain, address);
+    const namespaces = reviewedNamespaces(params, chain, address);
     const peer = JSON.stringify(params.proposer.metadata.url ?? "").slice(0, 300);
     const text = `WalletConnect ${peer}\nChain ${chain}\nAccount ${address}\nMethods ${namespaces.xian.methods.join(", ")}`;
     if (!(await ask(text))) throw new Error("Connection declined.");
