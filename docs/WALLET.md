@@ -191,11 +191,6 @@ disconnects the active sessions.
 
 ## x402 payments
 
-Use an SDK with `HybridWallet.sign_permit` and `supports_x402_token`.
-The 0.7.1 release predates these methods. In a sibling checkout, run wallet commands with
-`uv run --with-editable "../xian-py[hybrid]" xian-wallet` while testing
-the coordinated update. Older SDKs cannot approve or submit these payments.
-
 Use `x402 quote URL --from ACCOUNT --to PAYEE --asset currency
 --max-amount AMOUNT --settlement CONTRACT --out offer.json` to fetch an
 exact HTTP 402 challenge. The command matches the payee, chain, asset,
@@ -219,7 +214,7 @@ backup. The public fee-paying account signs each outer transaction. Its address
 and network connection are visible. Deposits disclose their amount and
 withdrawals disclose their amount and public destination.
 
-Build the pinned `@xian-tech/client` 0.5.1 engine using the
+Build the pinned `@xian-tech/client` 0.6.0 engine using the
 [source installation instructions](../README.md#install) and keep its
 `xian-matrict-wallet` executable on PATH. The executable loads the packaged
 WASM prover locally. Select a profile pinned to your own verifying node.
