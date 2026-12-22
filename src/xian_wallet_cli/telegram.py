@@ -1,13 +1,17 @@
 """Authenticate one exact wallet approval through a Telegram bot's private chat."""
 
+import asyncio
 import re
 import secrets
+from contextlib import suppress
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
 from .chain import now
 from .domain import Proposal, WalletError
 from .presentation import primary_detail, rows
+
+RETRY_SECONDS = 5
 
 
 def decision_text(plan: Proposal) -> str:
@@ -95,27 +99,33 @@ class Telegram:
     async def poll(self, session, message_id: int, challenge: str, expires_at: int) -> bool:
         offset = 0
         while (remaining := expires_at - now()) > 0:
-            updates = await self.call(
-                session,
-                "getUpdates",
-                {
-                    "offset": offset,
-                    "timeout": min(remaining, 15),
-                    "allowed_updates": ["callback_query"],
-                },
-            )
+            try:
+                updates = await self.call(
+                    session,
+                    "getUpdates",
+                    {
+                        "offset": offset,
+                        "timeout": min(remaining, 15),
+                        "allowed_updates": ["callback_query"],
+                    },
+                )
+            except WalletError:
+                # The question stays in the chat: an outage must not drop the owner's answer.
+                await asyncio.sleep(RETRY_SECONDS)
+                continue
             for update in updates:
                 offset = max(offset, update["update_id"] + 1)
                 query = update.get("callback_query") or {}
                 decision = callback_decision(query, self.owner_id, message_id, challenge)
                 if decision is not None:
-                    await self.call(
-                        session,
-                        "answerCallbackQuery",
-                        {
-                            "callback_query_id": query["id"],
-                            "text": "Decision received",
-                        },
-                    )
+                    with suppress(WalletError):
+                        await self.call(
+                            session,
+                            "answerCallbackQuery",
+                            {
+                                "callback_query_id": query["id"],
+                                "text": "Decision received",
+                            },
+                        )
                     return decision
         raise WalletError("proposal_expired", "The proposal expired before a Telegram decision.")
