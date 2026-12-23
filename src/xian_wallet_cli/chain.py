@@ -97,10 +97,6 @@ def rpc_url(url: str, *, allow_https: bool = False) -> str:
     raise WalletError("invalid_rpc", "Use a loopback node RPC URL.")
 
 
-def local_rpc_url(url: str) -> str:
-    return rpc_url(url)
-
-
 def committed_height(value: object) -> int | None:
     """RPC heights are positive u64 values, sent as integers or decimal strings."""
     text = str(value)
