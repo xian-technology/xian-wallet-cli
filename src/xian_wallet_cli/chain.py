@@ -137,6 +137,13 @@ def indexed_amount_text(value: object) -> str:
     return str(decode_wire_numbers(value) if isinstance(value, dict) else value)
 
 
+def _refusal(result: dict) -> WalletError:
+    """What a contract says when it refuses, without the Python around it."""
+    text = str(result.get("result") or "Simulation failed.")
+    bare = re.fullmatch(r"\w+\((['\"])(.+)\1,?\)", text, re.DOTALL)
+    return WalletError("simulation_failed", bare[2] if bare else text)
+
+
 class Rpc:
     def __init__(self, url: str, *, expected: Network | None = None):
         self.url = rpc_url(url, allow_https=expected is not None)
@@ -223,9 +230,7 @@ class Rpc:
             }
             result = await simulate_tx_async(self.url, payload, session=client.session)
         if result.get("status") != 0:
-            raise WalletError(
-                "simulation_failed", str(result.get("result") or "Simulation failed.")
-            )
+            raise _refusal(result)
         return result.get("result")
 
     async def state(self, contract: str, variable: str, *keys: object):
@@ -275,9 +280,7 @@ class Rpc:
         async with self.client as client:
             result = await simulate_tx_async(self.url, payload, session=client.session)
         if result.get("status") != 0 or (pool_allowance and type(result["status"]) is not int):
-            raise WalletError(
-                "simulation_failed", str(result.get("result") or "Simulation failed.")
-            )
+            raise _refusal(result)
         if pool_allowance:
             used = result.get("chi_used")
             if (
