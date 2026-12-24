@@ -4,10 +4,14 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "dependencies": {
-    "@reown/walletkit": "1.5.5",
-    "@walletconnect/core": "2.23.9"
+    "@reown/walletkit": "1.7.0",
+    "@walletconnect/core": "2.26.2"
   },
   "overrides": {
+    "@walletconnect/core": "$@walletconnect/core",
+    "@walletconnect/sign-client": "2.26.2",
+    "@walletconnect/types": "2.26.2",
+    "@walletconnect/utils": "2.26.2",
     "es-toolkit": "1.54.0"
   }
 }

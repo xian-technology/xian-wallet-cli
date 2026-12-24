@@ -148,6 +148,12 @@ uv run pytest
 node --test tests/walletconnect.test.mjs
 ```
 
+## License
+
+MIT. The optional WalletConnect transport that `walletconnect setup` installs
+is under the [WalletConnect Community License](https://github.com/WalletConnect/walletconnect-monorepo/blob/v2.0/LICENSE.md):
+Portions © 2025 Reown, Inc. All Rights Reserved.
+
 ## Related Docs
 
 - [Wallet guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md)

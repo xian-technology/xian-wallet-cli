@@ -13,7 +13,7 @@ const [wallet, home, network, chainId, accountName, address, uriFile] = process.
 const chain = `xian:${chainId}`;
 const baseArgs = ["--home", home, "--network", network];
 const uri = (await readFile(uriFile, "utf8")).trim();
-const core = new Core({ projectId: process.env.XIAN_WALLETCONNECT_PROJECT_ID, logger: "silent" });
+const core = new Core({ projectId: process.env.XIAN_WALLETCONNECT_PROJECT_ID, logger: "silent", telemetryEnabled: false });
 const kit = await WalletKit.init({
   core,
   metadata: {
