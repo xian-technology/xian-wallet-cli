@@ -7,7 +7,7 @@ import process from "node:process";
 import { WalletKit } from "@reown/walletkit";
 import { Core } from "@walletconnect/core";
 
-import { permits, reviewedNamespaces, shown } from "./policy.mjs";
+import { permits, reviewedNamespaces, shown, submission } from "./policy.mjs";
 
 const [wallet, home, network, chainId, accountName, address, uriFile] = process.argv.slice(2);
 const chain = `xian:${chainId}`;
@@ -115,14 +115,7 @@ async function signTransaction(draft, file, broadcast) {
     const { transaction_signature } = JSON.parse(await readFile(proof, "utf8"));
     return { payload: draft.payload, metadata: { signature: transaction_signature } };
   }
-  const result = await cli(["submit", file("proposal.json"), "--approval", proof]);
-  return {
-    txHash: result.tx_hash,
-    accepted: result.status === "completed" || result.status === "pending",
-    finalized: result.status === "completed" || result.status === "failed",
-    receipt: result.status === "pending" ? null
-      : { success: result.status === "completed", txHash: result.tx_hash, message: result.message },
-  };
+  return submission(await cli(["submit", file("proposal.json"), "--approval", proof]));
 }
 
 async function handle({ method, params }) {

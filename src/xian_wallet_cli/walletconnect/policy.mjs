@@ -54,3 +54,16 @@ export function permits(session, chain, account, requestChain, method) {
 // Site text for one terminal line, without characters that steer or reorder it.
 export const shown = (text) => JSON.stringify(text ?? "").slice(0, 300)
   .replace(/[^\x20-\x7e]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+// The wallet's own word for the outcome, as the provider contract of Xian sites states it.
+export function submission({ tx_hash: txHash, status, message }) {
+  const finalized = status === "completed" || status === "failed";
+  return {
+    txHash,
+    submitted: true,
+    admission: status === "rejected" ? "rejected" : "accepted",
+    finalized,
+    message,
+    receipt: finalized ? { success: status === "completed", txHash, message } : null,
+  };
+}
