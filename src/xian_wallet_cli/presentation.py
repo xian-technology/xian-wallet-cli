@@ -13,6 +13,7 @@ from textual import on
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Collapsible, Footer, Static
+from xian_py import chi_estimate_margin
 
 from .chain import now
 from .domain import Plan, PrivatePlan, Proposal, native_pool_operation, require_simulatable
@@ -122,7 +123,35 @@ def primary_detail(plan: Proposal) -> str:
     return reviewed_action(plan)[1]
 
 
+# Extra chi not worth a warning: half of the 10-chi margin a DEX adds to a swap.
+ACCEPTED_EXTRA_CHI = 5
+
+
+def fee_warning(plan: Proposal) -> str | None:
+    """What a chi limit above the need costs, in the words of the other Xian wallets.
+
+    A transaction pays the chi it uses plus half of the chi it leaves unused."""
+    needed = plan.chi_estimate
+    if needed == 0:  # A private call has no simulated cost.
+        return None
+    unused = plan.chi_limit - needed
+    extra = unused // 2
+    margin = chi_estimate_margin(plan.payload["contract"], plan.payload["function"])
+    if extra <= max(ACCEPTED_EXTRA_CHI, margin // 2):
+        return None
+    if extra >= needed:
+        return (
+            f"This chi limit is {round(plan.chi_limit / needed):,}x what the call needs "
+            f"({needed:,} chi). Half of unused chi is charged: about {extra:,} extra."
+        )
+    return (
+        f"This chi limit leaves {unused:,} chi unused. Half of unused chi is charged: "
+        f"about {extra:,} more than the call needs ({needed:,} chi)."
+    )
+
+
 def rows(plan: Proposal) -> list[tuple[str, str]]:
+    warning = fee_warning(plan)
     scope = [
         ("Public fee payer" if isinstance(plan, PrivatePlan) else "From", plan.sender),
         ("Network", plan.network.chain_id),
@@ -132,6 +161,7 @@ def rows(plan: Proposal) -> list[tuple[str, str]]:
             if isinstance(plan, PrivatePlan) and plan.chi_estimate == 0
             else f"{plan.chi_limit:,} (est. {plan.chi_estimate:,})",
         ),
+        *([("Fee warning", warning)] if warning else []),
         ("Expires", expiry_text(plan)),
     ]
     _, _, details = reviewed_action(plan)
