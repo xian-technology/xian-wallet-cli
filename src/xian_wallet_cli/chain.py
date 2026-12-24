@@ -437,7 +437,11 @@ async def estimate_limits(
     created_at = now()
     return {
         "chi_estimate": estimate,
-        "chi_limit": chi_to_supply(estimate) if chi_limit is None else chi_limit,
+        "chi_limit": (
+            chi_to_supply(estimate, call["contract"], call["function"])
+            if chi_limit is None
+            else chi_limit
+        ),
         "created_at": created_at,
         "expires_at": created_at + ttl,
     }

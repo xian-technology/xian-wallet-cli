@@ -792,7 +792,7 @@ hybrid = [
 
 [[package]]
 name = "xian-tech-py"
-version = "0.8.0"
+version = "0.8.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -800,9 +800,9 @@ dependencies = [
     { name = "xian-tech-accounts" },
     { name = "xian-tech-runtime-types" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/85/59/69d16bdbe42c2dc99e037aa3aceb8b3883b39def11593903788047d0c7f9/xian_tech_py-0.8.0.tar.gz", hash = "sha256:49db23f4c0a506d4bf8b135168cb8b71156dd4fc05612b363bfe63a0e8abb177", size = 78807, upload-time = "2026-12-22T09:57:06.878Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/2e/13a02df70ccd4a3842d01be0a8f538e12cf21811a5a3df1ddeb6d66cb1f0/xian_tech_py-0.8.1.tar.gz", hash = "sha256:550f00a4759accb7f76db09fb81a17e8c4a69e7046410fd0929f69e44eaf94d2", size = 80220, upload-time = "2026-12-24T07:47:59.041Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ac/f9/d5ca7615e0a177feeca31801885a7f7d05162f5e7fd42fee658c6a946dd9/xian_tech_py-0.8.0-py3-none-any.whl", hash = "sha256:0362e4aac97a64a62f89011cf552ab8c328bb388adb74a0a2ae773a1d95b3554", size = 76284, upload-time = "2026-12-22T09:57:05.686Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/8b/2c8ae3dba6d1a80e4bc54c1641d04f3901dbd44e91b499bf8e0623f8403a/xian_tech_py-0.8.1-py3-none-any.whl", hash = "sha256:b37f5fc598fe2bdbcbb1810fdc7b01c95d6640e985a99681446661668aa7470c", size = 77314, upload-time = "2026-12-24T07:47:57.86Z" },
 ]
 
 [package.optional-dependencies]
@@ -858,7 +858,7 @@ requires-dist = [
     { name = "textual", specifier = ">=6,<9" },
     { name = "typer", specifier = ">=0.29.3,<1" },
     { name = "xian-tech-accounts", extras = ["hybrid"], specifier = ">=0.2.3,<0.3" },
-    { name = "xian-tech-py", extras = ["hd", "hybrid"], specifier = ">=0.8.0,<0.9" },
+    { name = "xian-tech-py", extras = ["hd", "hybrid"], specifier = ">=0.8.1,<0.9" },
     { name = "xian-tech-runtime-types", specifier = ">=0.1.8,<0.2" },
     { name = "yarl", specifier = ">=1.20,<2" },
 ]
