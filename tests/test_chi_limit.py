@@ -29,9 +29,11 @@ def limit_of(contract, function, chosen=None):
     return plan.chi_limit
 
 
-@pytest.mark.parametrize("function", ["undelegate", "unbond_self", "claim_unbond"])
-def test_a_validator_withdrawal_gets_the_larger_margin(function):
-    assert limit_of("validators", function) == 5088
+@pytest.mark.parametrize(
+    ("function", "limit"), [("undelegate", 4988), ("unbond_self", 4988), ("claim_unbond", 5088)]
+)
+def test_a_validator_withdrawal_gets_its_own_margin(function, limit):
+    assert limit_of("validators", function) == limit
     assert limit_of("validators", function) == chi_to_supply(4968, "validators", function)
 
 
