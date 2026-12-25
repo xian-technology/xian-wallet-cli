@@ -16,11 +16,18 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: Check out release source
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
+
+      - name: Read release notes
+        id: notes
+        if: github.ref_type == 'tag'
+        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
 
       - name: Install uv
         uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
@@ -95,7 +102,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b # release/v1
 
   github-release:
-    needs: publish
+    needs: [build, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -109,6 +116,7 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ needs.build.outputs.notes }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "xian-tech-wallet-cli ${GITHUB_REF_NAME#v}" --generate-notes
+            --verify-tag --title "xian-tech-wallet-cli ${GITHUB_REF_NAME#v}" --notes "$RELEASE_NOTES" --generate-notes
