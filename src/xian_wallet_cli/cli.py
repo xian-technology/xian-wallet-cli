@@ -57,6 +57,17 @@ SCHEMA = "xian-wallet-cli/v1"
 Wait = Annotated[float, typer.Option(min=0.1, max=120)]
 
 
+def shown_fields(data: dict):
+    """The fields as a person reads them: groups opened up, unknown ones left out."""
+    for key, value in data.items():
+        if isinstance(value, dict):
+            yield from shown_fields(value)
+        elif isinstance(value, bool):
+            yield key, "yes" if value else "no"
+        elif value is not None:
+            yield key, value
+
+
 @dataclass(frozen=True)
 class Output:
     as_json: bool
@@ -72,11 +83,10 @@ class Output:
             typer.echo(json.dumps({"schema": SCHEMA, "data": data}, ensure_ascii=True))
             return
         console = Console()
-        for key, value in data.items():
-            if value is not None:
-                console.print(
-                    Text(f"{key.replace('_', ' ').capitalize()}  {visible(value)}", overflow="fold")
-                )
+        for key, value in shown_fields(data):
+            console.print(
+                Text(f"{key.replace('_', ' ').capitalize()}  {visible(value)}", overflow="fold")
+            )
 
     def plan(self, plan: Proposal) -> None:
         if self.as_json:

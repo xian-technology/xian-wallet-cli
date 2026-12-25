@@ -224,13 +224,18 @@ def atom_amount(value, *, zero=False):
         r"(?:0|[1-9][0-9]{0,10})(?:\.[0-9]{1,8})?", value
     ):
         raise WalletError(
-            "invalid_amount", "Enter a XIAN amount with at most eight decimal places."
+            "invalid_amount", "Enter a XIAN amount like 2.5, with at most eight decimal places."
         )
     whole, _, fraction = value.partition(".")
     atoms = int(whole + fraction.ljust(8, "0"))
     if not (0 if zero else 1) <= atoms <= MAX_NOTE_ATOMS:
         raise WalletError("invalid_amount", "Choose an amount within the native pool range.")
     return str(atoms)
+
+
+def xian_value(atoms) -> str:
+    whole, fraction = divmod(int(atoms), 100_000_000)
+    return f"{whole}.{fraction:08d}".rstrip("0").rstrip(".") if fraction else str(whole)
 
 
 def require_simulatable(contract, function, kwargs):

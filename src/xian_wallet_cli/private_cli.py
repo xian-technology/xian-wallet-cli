@@ -11,9 +11,10 @@ from . import shielded
 from .accounts_cli import PasswordFile, password_for
 from .activity import Activity, refresh_activity
 from .chain import prepare_call
-from .domain import NATIVE_POOL, WalletError, atom_amount
+from .domain import NATIVE_POOL, WalletError, atom_amount, xian_value
 from .files import write_new
-from .matrict import execute, locked_backup, save_backup
+from .matrict import ONE_PRIVATE_PIECE, execute, locked_backup, save_backup
+from .private_fees import USUAL_CHI, read_public_xian
 from .profiles import resolve_address
 from .shielded import Authorize, DraftOut, Out, ReviewOnly
 
@@ -31,7 +32,7 @@ Cap = Annotated[
         "--chi-limit",
         min=1,
         max=2**53 - 1,
-        help="Local fee ceiling. Required for native records; they bypass remote simulation.",
+        help="Highest fee in chi. Leave it out for the usual limit of this step.",
     ),
 ]
 Yes = Annotated[
@@ -103,7 +104,9 @@ def withdraw(
     wallet: Path,
     sender: Sender,
     amount: Amount,
-    recipient: Annotated[str, typer.Option("--to", help="Public destination account.")],
+    recipient: Annotated[
+        str | None, typer.Option("--to", help="Public account. Your own one when left out.")
+    ] = None,
     out: DraftOut = None,
     password_file: PasswordFile = None,
     chi_limit: Cap = None,
@@ -119,7 +122,7 @@ def withdraw(
         sender,
         atom_amount(amount),
         out,
-        recipient,
+        recipient or resolve_address(ctx, sender),
         password_file,
         yes,
         chi_limit,
@@ -146,29 +149,30 @@ def deposit(
     address = resolve_address(ctx, sender)
     node = ctx.obj.node()
     network = asyncio.run(node.identity())
-    password = password_for(ctx, password_file)
+    password = password_for(ctx, password_file, wallet="Private wallet")
 
     async def inspect_allowance():
+        public = await read_public_xian(node, address)
         scope = shielded.pool_scope(await node.matrict_page("/matrict/status"), network)
         with locked_backup(wallet) as old:
             execute("restore", scope, password, backup=old)
         allowance = await node.state("currency", "approvals", address, NATIVE_POOL)
         if allowance is not None and Decimal(str(allowance)) == Decimal(amount):
             return None
-        return await prepare_call(
+        step = await prepare_call(
             node,
             address,
             "currency",
             "approve",
-            {"amount": {"__fixed__": shielded.xian_value(atoms)}, "to": NATIVE_POOL},
+            {"amount": {"__fixed__": xian_value(atoms)}, "to": NATIVE_POOL},
             chi_limit,
             300,
         )
+        # The deposit follows its allowance: checking both at once spares the fee of the first.
+        public.require(step.chi_limit + USUAL_CHI["deposit"], amount)
+        return step
 
-    if review_only and authorize_record:
-        raise WalletError("invalid_options", "Choose review-only or authorize-record.")
-    if not review_only and out is None:
-        raise WalletError("invalid_options", "Provide --out for the proposal.")
+    shielded.require_output(out, review_only, authorize_record)
     plan = asyncio.run(inspect_allowance())
     if network != asyncio.run(node.identity()) or plan is not None and plan.network != network:
         raise WalletError("network_mismatch", "The deposit network changed during preparation.")
@@ -194,7 +198,7 @@ def deposit(
     ctx.obj.emit(
         {
             "operation": "allowance",
-            "amount_xian": shielded.xian_value(atoms),
+            "amount_xian": xian_value(atoms),
             "public_fee_payer": address,
             "spender": NATIVE_POOL,
             "chi_estimate": plan.chi_estimate,
@@ -207,6 +211,35 @@ def deposit(
                 "use private revoke --from ACCOUNT --out PLAN."
             ),
         }
+    )
+
+
+@private.command("prepare-spending")
+def prepare_spending(
+    ctx: typer.Context,
+    wallet: Path,
+    sender: Sender,
+    out: DraftOut = None,
+    password_file: PasswordFile = None,
+    chi_limit: Cap = None,
+    yes: Yes = False,
+    authorize_record: Authorize = False,
+    review_only: ReviewOnly = False,
+):
+    """Add an empty second piece when your private XIAN is in one. A payment needs two."""
+    shielded.prepare_movement(
+        ctx,
+        "deposit",
+        wallet,
+        sender,
+        "0",
+        out,
+        None,
+        password_file,
+        yes,
+        chi_limit,
+        authorize_record=authorize_record,
+        review_only=review_only,
     )
 
 
@@ -249,10 +282,20 @@ def status(
         ctx.obj.emit({**details, "device_activity": history, "receipt_help": help_text})
         return
     typer.echo(f"Private balance  {details['balance_xian']} XIAN")
+    if hint := spending_hint(details):
+        typer.echo(hint)
     typer.echo(f"Verified block   {details['height']} on {network.chain_id}")
     show_device_activity(history)
     if any(row["status"] in ("approved", "pending", "rejected") for row in history):
         typer.echo(help_text)
+
+
+def spending_hint(details) -> str | None:
+    if details["spendable_xian"] == details["balance_xian"]:
+        return None
+    if details["spendable_xian"] == "0":
+        return ONE_PRIVATE_PIECE
+    return f"One payment can move up to {details['spendable_xian']} XIAN."
 
 
 def show_device_activity(history):
@@ -300,6 +343,7 @@ WORKFLOWS = {
     "send": "Send to a private invoice",
     "deposit": "Deposit public XIAN",
     "withdraw": "Withdraw to a public account",
+    "prepare-spending": "Prepare a single private piece for spending",
     "revoke": "Revoke a deposit allowance",
     "backup": "Back up private wallet",
     "restore": "Restore from encrypted backup",
@@ -335,16 +379,18 @@ def interactive(ctx, action):
         ]
         return handler(ctx, wallet, Path(typer.prompt(label)))
     sender = typer.prompt("Public fee-paying account")
+    if action == "prepare-spending":
+        return prepare_spending(
+            ctx, wallet, sender, Path(typer.prompt("New owner-only proposal file"))
+        )
     amount = typer.prompt("Amount in XIAN")
     target = None
     if action == "send":
         target = Path(typer.prompt("Recipient's one-time invoice file"))
     elif action == "withdraw":
-        target = typer.prompt("Public withdrawal destination")
+        target = typer.prompt("Public withdrawal destination", default=resolve_address(ctx, sender))
     out = Path(typer.prompt("New owner-only proposal file"))
     if action == "deposit":
-        cap = typer.prompt("Maximum chi for this step (local fee limit)", type=int)
-        return deposit(ctx, wallet, sender, amount, out, chi_limit=cap)
+        return deposit(ctx, wallet, sender, amount, out)
     handler = send if action == "send" else withdraw
-    cap = typer.prompt("Maximum chi for this transaction (local fee limit)", type=int)
-    return handler(ctx, wallet, sender, amount, target, out, chi_limit=cap)
+    return handler(ctx, wallet, sender, amount, target, out)

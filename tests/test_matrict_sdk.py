@@ -52,6 +52,12 @@ class FinalizedRecords:
             "commit": {"height": str(height), "block_id": {"hash": f"{height:064x}"}},
         }
 
+    async def state(self, *_keys):
+        return 500
+
+    async def balance(self, _address):
+        return "1000"
+
     async def nonce(self, sender):
         return 0
 
@@ -150,4 +156,5 @@ def test_encrypted_backup_receives_after_restore_using_real_local_engine(tmp_pat
         "1.00000003",
         2,
     )
+    assert balance["spendable_xian"] == "1.00000003"
     assert run("shielded", "sync", alice, "--password-file", password)["balance_atoms"] == "0"

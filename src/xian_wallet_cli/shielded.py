@@ -18,10 +18,12 @@ from .domain import (
     exact_call_kwargs,
     native_pool_call,
     require_private_cap,
+    xian_value,
 )
 from .files import write_new
 from .matrict import execute, inspect_record, locked_backup, save_backup
 from .matrict_history import finalized_history, pool_scope
+from .private_fees import USUAL_CHI, read_public_xian
 from .profiles import resolve_address
 
 shielded = typer.Typer(no_args_is_help=True, help="Manage private XIAN on the selected network.")
@@ -87,9 +89,9 @@ def public_invoice(path):
 @shielded.command()
 def create(ctx: typer.Context, out: Out, password_file: PasswordFile = None):
     """Create an encrypted wallet for the selected chain and native pool."""
-    password = password_for(ctx, password_file, confirm=True)
+    password = password_for(ctx, password_file, confirm=True, wallet="Private wallet")
     if len(password) < 12:
-        raise WalletError("weak_password", "Use a vault password of at least 12 characters.")
+        raise WalletError("weak_password", "Use a password of at least 12 characters.")
     scope = asyncio.run(active_scope(ctx.obj.node()))
     save_backup(out, encrypted_result(execute("create", scope, password)), replace=False)
     ctx.obj.emit({"backup_file": str(out), "scope": scope})
@@ -102,7 +104,9 @@ def restore(ctx: typer.Context, backup: Path, out: Out, password_file: PasswordF
     """Check an encrypted backup against the selected pool and save an independent copy."""
     scope = asyncio.run(active_scope(ctx.obj.node()))
     with locked_backup(backup) as old:
-        reply = execute("restore", scope, password_for(ctx, password_file), backup=old)
+        reply = execute(
+            "restore", scope, password_for(ctx, password_file, wallet="Private wallet"), backup=old
+        )
         save_backup(out, encrypted_result(reply), replace=False)
     ctx.obj.emit({"backup_file": str(out), "scope": scope, "sync_required": True})
 
@@ -112,7 +116,9 @@ def invoice(ctx: typer.Context, backup: Path, out: Out, password_file: PasswordF
     """Issue a single-use public receiving invoice."""
     scope = asyncio.run(active_scope(ctx.obj.node()))
     with locked_backup(backup) as old:
-        reply = execute("invoice", scope, password_for(ctx, password_file), backup=old)
+        reply = execute(
+            "invoice", scope, password_for(ctx, password_file, wallet="Private wallet"), backup=old
+        )
         value = reply.get("invoice")
         if not isinstance(value, str) or not value.startswith("xmi1:"):
             raise WalletError(
@@ -138,11 +144,6 @@ def atom_count(value, *, zero=False):
     return int(value)
 
 
-def xian_value(value):
-    whole, fraction = divmod(int(value), 100_000_000)
-    return f"{whole}.{fraction:08d}".rstrip("0").rstrip(".") if fraction else str(whole)
-
-
 def private_balance(reply, total_notes):
     amount, count = reply.get("balance"), reply.get("note_count")
     if (
@@ -158,8 +159,27 @@ def private_balance(reply, total_notes):
     return amount, count
 
 
+def spendable_part(reply, balance):
+    """What one payment can move: its two largest notes, or nothing with a single note."""
+    value = reply.get("spendable")
+    if value is None:
+        raise WalletError(
+            "engine_outdated",
+            "Update the local wallet engine: sh scripts/install-matrict-engine.sh NEW_DIRECTORY",
+        )
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"0|[1-9][0-9]{0,28}", value)
+        or int(value) > int(balance)
+    ):
+        raise WalletError(
+            "invalid_balance", "The local engine returned an invalid private balance."
+        )
+    return value
+
+
 def scan_data(ctx, backup, password_file):
-    password = password_for(ctx, password_file)
+    password = password_for(ctx, password_file, wallet="Private wallet")
 
     async def read():
         node = ctx.obj.node()
@@ -170,6 +190,7 @@ def scan_data(ctx, backup, password_file):
     with locked_backup(backup) as old:
         reply = execute("sync", scope, password, backup=old, history=history)
         value, count = private_balance(reply, len(history["notes"]))
+        spendable = spendable_part(reply, value)
         save_backup(backup, encrypted_result(reply), replace=True)
     return network, {
         "height": history["height"],
@@ -177,6 +198,7 @@ def scan_data(ctx, backup, password_file):
         "scope": scope,
         "balance_atoms": value,
         "balance_xian": xian_value(value),
+        "spendable_xian": xian_value(spendable),
         "note_count": count,
     }
 
@@ -250,7 +272,7 @@ def prepare(
     review_only: ReviewOnly = False,
     chi_limit: Annotated[int | None, typer.Option(min=1, max=2**53 - 1)] = None,
 ):
-    """Prove locally using --chi-limit and keep the draft on the owner's machine."""
+    """Prove locally and keep the draft on the owner's machine."""
     prepare_movement(
         ctx,
         action,
@@ -265,6 +287,50 @@ def prepare(
         authorize_record=authorize_record,
         review_only=review_only,
     )
+
+
+def require_output(out, review_only, authorize_record):
+    if review_only and authorize_record:
+        raise WalletError("invalid_options", "Choose review-only or authorize-record.")
+    if not review_only and out is None:
+        raise WalletError("invalid_options", "Choose an owner-only output using --out.")
+
+
+def movement_target(ctx, action, recipient, expected_fingerprint):
+    """The public account of a withdrawal, or the invoice text for everything else."""
+    target = None
+    if recipient and action == "withdraw":
+        target = resolve_address(ctx, recipient, "contact")
+    elif recipient:
+        target = public_invoice(Path(recipient))
+    if expected_fingerprint is not None and (
+        action != "transfer" or not target or invoice_fingerprint(target) != expected_fingerprint
+    ):
+        raise WalletError("invoice_mismatch", "The invoice differs from the recipient fingerprint.")
+    return target
+
+
+MOVEMENTS = {
+    "transfer": "Private payment",
+    "withdraw": "Withdrawal to a public account",
+    "deposit": "Public deposit to private XIAN",
+}
+VISIBLE_ON_CHAIN = {
+    "transfer": "Fee payer, fee and pool call",
+    "withdraw": "Withdrawal amount, destination, fee payer and fee",
+    "deposit": "Deposit amount, funding account and fee",
+}
+
+
+def movement_review(action, amount, target):
+    invoice = target if action != "withdraw" else None
+    empty = "Empty deposit that prepares this wallet for spending"
+    return {
+        "movement": MOVEMENTS[action] if int(amount) else empty,
+        "amount": f"{xian_value(amount)} XIAN",
+        "destination": "One-time private invoice" if invoice else target or "This private wallet",
+        "invoice_fingerprint": invoice_fingerprint(invoice) if invoice else None,
+    }
 
 
 def prepare_movement(
@@ -289,22 +355,10 @@ def prepare_movement(
     if action != "deposit" and not recipient:
         raise WalletError("recipient_required", "Provide a recipient with --to.")
     address = resolve_address(ctx, sender)
-    target = None
-    if recipient:
-        target = (
-            resolve_address(ctx, recipient, "contact")
-            if action == "withdraw"
-            else public_invoice(Path(recipient))
-        )
-    if expected_fingerprint is not None and (
-        action != "transfer" or not target or invoice_fingerprint(target) != expected_fingerprint
-    ):
-        raise WalletError("invoice_mismatch", "The invoice differs from the recipient fingerprint.")
+    target = movement_target(ctx, action, recipient, expected_fingerprint)
+    chi_limit = USUAL_CHI[action] if chi_limit is None else chi_limit
     require_private_cap(chi_limit)
-    if review_only and authorize_record:
-        raise WalletError("invalid_options", "Choose review-only or authorize-record.")
-    if not review_only and out is None:
-        raise WalletError("invalid_options", "Choose an owner-only output using --out.")
+    require_output(out, review_only, authorize_record)
     if not review_only and not authorize_record and (yes or ctx.obj.as_json):
         raise WalletError(
             "record_authorization_required",
@@ -320,29 +374,17 @@ def prepare_movement(
                 "network_mismatch", "The deposit allowance belongs to another network."
             )
         (await current_private_fee_limit(node, network)).check(chi_limit)
+        public = await read_public_xian(node, address)
+        public.require(chi_limit, xian_value(amount) if action == "deposit" else "0")
         scope, history = await finalized_history(node, network)
-        invoice = target if target and action != "withdraw" else None
         review = {
-            "movement": {
-                "transfer": "Private payment",
-                "withdraw": "Withdrawal to a public account",
-                "deposit": "Public deposit to private XIAN",
-            }[action],
-            "amount": f"{xian_value(amount)} XIAN",
-            "destination": "One-time private invoice"
-            if invoice
-            else target or "This private wallet",
-            "invoice_fingerprint": invoice_fingerprint(invoice) if invoice else None,
+            **movement_review(action, amount, target),
             "public_fee_payer": address,
             "network": network.chain_id,
             "pool_id": scope["pool_id"],
             "verified_block": history["height"],
-            "fee_ceiling": f"{chi_limit} chi (local limit)",
-            "visible_on_chain": {
-                "deposit": "Deposit amount, funding account and fee",
-                "transfer": "Fee payer, fee and pool call",
-                "withdraw": "Withdrawal amount, destination, fee payer and fee",
-            }[action],
+            "fee_ceiling": public.fee_text(chi_limit),
+            "visible_on_chain": VISIBLE_ON_CHAIN[action],
             "record_authority": (
                 "Anyone holding the created file can fund and enroll these deposit outputs."
                 if action == "deposit"
@@ -358,7 +400,11 @@ def prepare_movement(
             authorize_record,
             "Authorize this movement and create its relayable file on this device?",
         )
-        local_password = password if password is not None else password_for(ctx, password_file)
+        local_password = (
+            password
+            if password is not None
+            else password_for(ctx, password_file, wallet="Private wallet")
+        )
         fields = {"amount": amount, "history": history}
         if target is not None:
             fields["recipient"] = target

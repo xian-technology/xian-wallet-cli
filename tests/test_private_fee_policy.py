@@ -14,7 +14,7 @@ ALLOWANCE = {"to": NATIVE_POOL, "amount": {"__fixed__": "1"}}
 
 class Node:
     def __init__(self):
-        self.state = POLICY
+        self.policy = POLICY
         self.network = NETWORK
         self.estimate_chi = 299_999
         self.simulated = []
@@ -23,10 +23,13 @@ class Node:
         return self.network
 
     async def fee_policy(self):
-        return self.state
+        return self.policy
 
     async def nonce(self, _sender):
         return 0
+
+    async def state(self, *_keys):
+        raise OSError("This node does not tell what a payment costs")
 
     async def estimate(self, call):
         self.simulated.append(call)
@@ -80,7 +83,7 @@ def test_scoped_record_checks_dynamic_boundary_without_simulation(operation):
 )
 def test_unusable_committed_policy_fails_closed(invalid):
     node = Node()
-    node.state = invalid
+    node.policy = invalid
     with pytest.raises(WalletError, match="fee policy"):
         allowance(node, 300_000)
 
@@ -155,7 +158,7 @@ def test_generic_prepare_checks_only_the_native_xian_pool_allowance():
     from xian_wallet_cli.domain import UnsignedPayload
 
     node = Node()
-    node.state = None
+    node.policy = None
     node.estimate_chi = 400
     payload = UnsignedPayload(
         chain_id="local",
@@ -191,7 +194,7 @@ def test_lowered_limit_stops_previously_prepared_inbox_and_explicit_signing(tmp_
     )
     file = tmp_path / "plan"
     file.write_text(plan.model_dump_json())
-    node.state = {**POLICY, "max_tx_chi": 200_000}
+    node.policy = {**POLICY, "max_tx_chi": 200_000}
     fee_limit = asyncio.run(chain.current_private_fee_limit(node, NETWORK))
     enqueue(store, plan)
     with pytest.raises(WalletError, match="200000"):
@@ -204,12 +207,12 @@ def test_lowered_limit_stops_previously_prepared_inbox_and_explicit_signing(tmp_
     )
     assert json.loads(result.stdout)["error"]["code"] == "chi_limit_too_high"
     assert not out.exists()
-    node.state = POLICY
+    node.policy = POLICY
     result = CliRunner().invoke(
         cli.app, ["--json", "approve", str(file), "--out", str(out), "--yes"]
     )
     assert result.exit_code == 0 and out.is_file()
-    node.state = {**POLICY, "max_tx_chi": 200_000}
+    node.policy = {**POLICY, "max_tx_chi": 200_000}
     result = CliRunner().invoke(
         cli.app, ["--json", "approve", str(file), "--out", str(tmp_path / "again"), "--yes"]
     )
@@ -233,7 +236,7 @@ def test_changed_policy_after_owner_review_stops_bearer_and_keeps_wallet(tmp_pat
     monkeypatch.setattr(shielded, "finalized_history", history)
 
     def reviewed(*args):
-        node.state = {**POLICY, "max_tx_chi": 200_000}
+        node.policy = {**POLICY, "max_tx_chi": 200_000}
 
     monkeypatch.setattr(shielded, "owner_review", reviewed)
     monkeypatch.setattr(
@@ -247,7 +250,7 @@ def test_changed_policy_after_owner_review_stops_bearer_and_keeps_wallet(tmp_pat
         yield {}
 
     monkeypatch.setattr(shielded, "locked_backup", lock)
-    monkeypatch.setattr(shielded, "password_for", lambda *a: "fixture")
+    monkeypatch.setattr(shielded, "password_for", lambda *a, **k: "fixture")
     result = CliRunner().invoke(
         cli.app,
         [

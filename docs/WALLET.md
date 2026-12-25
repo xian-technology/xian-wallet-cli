@@ -238,7 +238,7 @@ hides passwords. You can also use the commands below. Amounts in `send` and
 ```sh
 xian-wallet private create --out private.wallet
 xian-wallet account backup --private-wallet private.wallet --out recovery.wallet
-xian-wallet private deposit private.wallet --from primary --amount 1 --chi-limit 5600 --out step1.json
+xian-wallet private deposit private.wallet --from primary --amount 1 --out step1.json
 ```
 
 If the pool allowance differs from one XIAN, the first proposal sets it to
@@ -248,10 +248,14 @@ the deposit. When the allowance already matches, the first proposal is the
 deposit. Check the reported operation before signing. Both transactions charge
 the public account. To cancel an unused allowance, prepare `private revoke
 --from primary --out revoke.json`, approve, submit and confirm its receipt.
-Native records require an explicit fee ceiling. The example uses 5,600 chi for
-the deposit and 44,000 for a payment or withdrawal. Actual fees depend on the
-network. To use the ordinary simulated ceiling for the public allowance, omit
-`--chi-limit` when preparing that first step.
+Every step shows its fee limit in XIAN. Your node estimates it for the
+allowance. The wallet uses 5,600 chi for the deposit and 44,000 for a payment
+or withdrawal. Set another one with `--chi-limit`. The wallet checks the public balance before it builds a record.
+
+A payment always spends two private pieces. A balance that is one single piece
+needs `private prepare-spending WALLET --from primary --out prepare.json`
+first. It adds an empty second piece and costs only the network fee.
+`private status` shows when this is needed and how much one payment can move.
 
 ```sh
 # Recipient
@@ -259,9 +263,9 @@ xian-wallet receive --private-wallet private.wallet --out receive.xmi
 
 # Payer
 xian-wallet send --private-wallet payer.wallet --from primary \
-  --to receive.xmi --amount 0.00000010 --chi-limit 44000 --review-only
+  --to receive.xmi --amount 0.00000010 --review-only
 xian-wallet send --private-wallet payer.wallet --from primary \
-  --to receive.xmi --amount 0.00000010 --chi-limit 44000 --out payment.json
+  --to receive.xmi --amount 0.00000010 --out payment.json
 xian-wallet preview payment.json
 ```
 
@@ -290,8 +294,11 @@ xian-wallet account restore-backup recovery.wallet --private-out restored.wallet
 xian-wallet balance --private-wallet restored.wallet
 xian-wallet private status restored.wallet --from primary
 xian-wallet private withdraw restored.wallet --from primary --amount 0.00000010 \
-  --to PUBLIC_ADDRESS --chi-limit 44000 --out withdrawal.json
+  --out withdrawal.json
 ```
+
+Without `--to PUBLIC_ADDRESS` the withdrawal goes to the account of the fee
+payer.
 
 Keep the encrypted wallet and password separately. A restored wallet scans
 committed history for payments received after its backup. Passwords are
@@ -304,9 +311,8 @@ wallet and locally tracked public transactions for the selected network.
 
 Scripts can continue using `shielded create|invoice|restore|balance|sync`,
 `shielded allowance` and `shielded prepare deposit|transfer|withdraw`.
-Their amounts are integer atoms (100,000,000 atoms per XIAN). CLI 0.5
-requires `--chi-limit` for every native record and `--authorize-record` for
-any headless process creating one. Earlier scripts that used only `--yes`
+Their amounts are integer atoms (100,000,000 atoms per XIAN). Any headless
+process that creates a native record needs `--authorize-record`. Earlier scripts that used only `--yes`
 must acknowledge that boundary. JSON preview and inbox responses now omit
 the relayable record bytes. The local proposal file remains the input to
 local approval and submission.

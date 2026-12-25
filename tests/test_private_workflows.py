@@ -313,8 +313,14 @@ def test_deposit_selects_only_exact_allowance_and_compares_genesis(tmp_path, mon
             }
 
         async def state(self, *args):
+            if args == ("chi_cost", "S", "value"):
+                return 500
             assert args == ("currency", "approvals", "ab" * 32, NATIVE_POOL)
             return self.allowance
+
+        async def balance(self, address):
+            assert address == "ab" * 32
+            return "1000"
 
         async def nonce(self, sender):
             return 0
@@ -462,6 +468,12 @@ def test_bearer_draft_requires_explicit_owner_authorization_and_hides_record(tmp
 
         async def identity(self):
             return Network(chain_id="local", first_block_hash="A" * 64)
+
+        async def state(self, *args):
+            return 500
+
+        async def balance(self, address):
+            return "1000"
 
     async def history(*args):
         return {"pool_id": "bc" * 32}, {"height": 10}

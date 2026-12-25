@@ -16,7 +16,14 @@ from textual.widgets import Button, Collapsible, Footer, Static
 from xian_py import chi_estimate_margin
 
 from .chain import now
-from .domain import Plan, PrivatePlan, Proposal, native_pool_operation, require_simulatable
+from .domain import (
+    Plan,
+    PrivatePlan,
+    Proposal,
+    native_pool_operation,
+    require_simulatable,
+    xian_value,
+)
 
 ACCENT = "#adff2f"
 
@@ -56,8 +63,6 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
             if plan.function == "pay"
             else []
         )
-        from .shielded import xian_value
-
         if "amount_atoms" in plan.public_record:
             amount = xian_value(plan.public_record["amount_atoms"])
             intent.append(("Public amount", f"{amount} XIAN"))
@@ -67,7 +72,10 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
             [
                 *intent,
                 ("Pool ID", plan.pool_id),
-                *[(key, str(value)) for key, value in plan.public_record.items()],
+                *[
+                    (key.replace("_", " ").capitalize(), str(value))
+                    for key, value in plan.public_record.items()
+                ],
             ],
         )
     require_simulatable(plan.contract, plan.function, plan.kwargs)

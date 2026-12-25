@@ -19,12 +19,16 @@ PasswordFile = Annotated[Path | None, typer.Option(help="Owner-only password fil
 Index = Annotated[int, typer.Option(min=0, max=2**32 - 1)]
 
 
-def password_for(ctx: typer.Context, path: Path | None, *, confirm: bool = False) -> str:
+def password_for(
+    ctx: typer.Context, path: Path | None, *, confirm: bool = False, wallet: str = "Vault"
+) -> str:
     if path is not None:
         return secret_file(path, "password")
     if ctx.obj.as_json or not (sys.stdin.isatty() and sys.stderr.isatty()):
         raise WalletError("password_required", "Use an owner-only password file in headless mode.")
-    return typer.prompt("Vault password", hide_input=True, confirmation_prompt=confirm, err=True)
+    return typer.prompt(
+        f"{wallet} password", hide_input=True, confirmation_prompt=confirm, err=True
+    )
 
 
 def save_account(ctx: typer.Context, backup: AccountBackup) -> None:

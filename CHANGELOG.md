@@ -6,10 +6,20 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+### Added
+
+- `private prepare-spending` adds the second piece that a private payment needs,
+  and `private status` says when it is needed.
+
 ### Changed
 
 - The optional WalletConnect transport uses version 2.26.2 under the
   WalletConnect Community License. It sends no usage statistics.
+- Private payments need no `--chi-limit`: each step uses its usual limit and
+  shows it in XIAN. The wallet checks the public balance before it builds a
+  payment.
+- `private withdraw` without `--to` goes to the account that pays the fee.
+- Errors of private payments say what is wrong and what to do.
 
 ### Fixed
 

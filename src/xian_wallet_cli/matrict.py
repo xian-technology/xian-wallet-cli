@@ -16,21 +16,63 @@ from .domain import WalletError
 from .files import read_private_text, write_new_bytes
 
 MAX_BACKUP_BYTES = 64 * 1024 * 1024
+ONE_PRIVATE_PIECE = (
+    "Your private XIAN is in one piece, and a payment needs two. Add an empty second one first: "
+    "xian-wallet private prepare-spending WALLET --from ACCOUNT --out PLAN"
+)
+POOL_TOO_SMALL = (
+    "The private pool is still too small to hide a payment. It needs at least 100 notes."
+)
+HISTORY_CHANGED = (
+    "The node changed the finalized private history. Do not pay before you know why, "
+    "and compare with another node."
+)
+# The engine's own words are a contract. Anything else it says may contain what a person typed.
 ENGINE_ERRORS = {
-    "wallet password, backup or scope is incorrect": "invalid_backup",
-    "invalid encrypted wallet": "invalid_backup",
-    "invalid one-time native XIAN invoice": "invalid_invoice",
-    "invoice belongs to another pool": "invalid_invoice",
-    "one-time invoice has already been used": "used_invoice",
-    "two independently funded unspent notes covering this amount are required": "missing_notes",
-    "at least 100 distinct funded ledger notes are required": "pool_too_small",
-    "49 distinct co-created funded candidate pairs are required": "pool_too_small",
-    "unable to sample 49 distinct mixed-origin candidate pairs": "pool_too_small",
-    "finalized wallet history rolled back": "invalid_pool_history",
-    "finalized note history changed": "invalid_pool_history",
-    "finalized serial history changed": "invalid_pool_history",
-    "finalized state changed at the same block": "invalid_pool_history",
-    "local MatRiCT prover is required": "engine_unavailable",
+    "wallet password, backup or scope is incorrect": (
+        "invalid_backup",
+        "That password is not right, or the wallet file belongs to another network.",
+    ),
+    "invalid encrypted wallet": ("invalid_backup", "This is not a private wallet file."),
+    "invalid one-time native XIAN invoice": (
+        "invalid_invoice",
+        "This is not a one-time private invoice.",
+    ),
+    "invoice belongs to another pool": (
+        "invalid_invoice",
+        "This invoice belongs to another network.",
+    ),
+    "one-time invoice has already been used": (
+        "used_invoice",
+        "This invoice has already been used. Ask for a new one.",
+    ),
+    "private balance does not cover this amount": (
+        "not_enough_private_xian",
+        "Not enough private XIAN for this amount.",
+    ),
+    "a second private note is required": ("one_private_piece", ONE_PRIVATE_PIECE),
+    "no two private notes cover this amount": (
+        "split_private_balance",
+        "Your balance covers this amount, but one payment cannot. Send a smaller amount.",
+    ),
+    "at least 100 distinct funded ledger notes are required": ("pool_too_small", POOL_TOO_SMALL),
+    "49 distinct co-created funded candidate pairs are required": (
+        "pool_too_small",
+        POOL_TOO_SMALL,
+    ),
+    "unable to sample 49 distinct mixed-origin candidate pairs": (
+        "pool_too_small",
+        POOL_TOO_SMALL,
+    ),
+    "finalized wallet history rolled back": ("invalid_pool_history", HISTORY_CHANGED),
+    "finalized note history changed": ("invalid_pool_history", HISTORY_CHANGED),
+    "finalized serial history changed": ("invalid_pool_history", HISTORY_CHANGED),
+    "finalized state changed at the same block": ("invalid_pool_history", HISTORY_CHANGED),
+    "local MatRiCT prover is required": (
+        "engine_unavailable",
+        "The local wallet engine is incomplete. Install it again with "
+        "scripts/install-matrict-engine.sh.",
+    ),
 }
 
 
@@ -70,7 +112,7 @@ def engine_reply(proc) -> dict:
         # Pass only known literal messages. An arbitrary engine error may contain user input.
         error = reply.get("error") if isinstance(reply, dict) else None
         if isinstance(error, str) and error in ENGINE_ERRORS:
-            raise WalletError(ENGINE_ERRORS[error], error.capitalize() + ".")
+            raise WalletError(*ENGINE_ERRORS[error])
         raise WalletError("engine_failed", "The local MatRiCT+ engine rejected the request.")
     return reply
 

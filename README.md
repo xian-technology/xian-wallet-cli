@@ -135,7 +135,7 @@ export PATH="$HOME/xian-matrict-sdk/node_modules/.bin:$PATH"
 Then open `xian-wallet ui` and choose **Private XIAN**, or start with
 `xian-wallet private --help`. `receive --private-wallet WALLET --out INVOICE` writes
 a one-time invoice, and `send --private-wallet WALLET` prepares a payment; preview
-it with `--review-only --chi-limit LIMIT`. The proposal authorizes a record that
+it with `--review-only`. The proposal authorizes a record that
 others could relay, so keep it on the owner's machine until it is approved and
 submitted. The node must serve an enabled MatRiCT+ pool. See
 [private XIAN recovery](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#private-xian).
