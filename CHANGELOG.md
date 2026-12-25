@@ -23,6 +23,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- A node that stops answering after a transaction was sent leaves it `pending`
+  with its hash. Some failures ended in an error without the hash, which looked
+  as if nothing had been sent.
 - Sites learn whether a call was submitted. The bridge reported an error
   although the transfer was sent.
 - Requests no longer get lost behind slow storage.

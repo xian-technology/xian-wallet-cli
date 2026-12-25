@@ -8,7 +8,7 @@ import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 from xian_py import transaction
-from xian_py.exception import TransportError
+from xian_py.exception import RpcError, TransportError
 from xian_py.models import IndexedEvent, TransactionReceipt
 
 from xian_wallet_cli import chain, cli
@@ -147,6 +147,33 @@ def test_submission_without_receipt_uses_observed_admission(monkeypatch, respons
         assert outcome.message == (
             response.get("result", {}).get("log") or response["error"]["message"]
         )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        WalletError("node_not_ready", "The node has not reported a synced chain."),
+        RpcError("the node is busy"),
+        TransportError("connection lost"),
+    ],
+)
+def test_a_node_that_fails_after_the_broadcast_leaves_the_transfer_pending(monkeypatch, failure):
+    prepared = transaction.prepare_transaction({"payload": {"nonce": 7}})
+    network = Network(chain_id="local", first_block_hash="A" * 64)
+    rpc = chain.Rpc("http://localhost", expected=network)
+
+    async def fail():
+        raise failure
+
+    async def nothing(*args):
+        return None
+
+    monkeypatch.setattr(rpc, "identity", fail)
+    monkeypatch.setattr(rpc, "lookup", nothing)
+    monkeypatch.setattr(rpc, "broadcast", nothing)
+
+    outcome = asyncio.run(chain.submit_prepared(rpc, prepared, 1))
+    assert (outcome.status, outcome.tx_hash) == ("pending", prepared.tx_hash)
 
 
 @pytest.mark.parametrize(

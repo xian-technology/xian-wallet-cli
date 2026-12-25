@@ -501,13 +501,15 @@ async def submit_prepared(
         plan.require_unexpired(now())
     if on_broadcast is not None:
         on_broadcast(tx_hash)
+    # From here the network may have the transaction, so every failure means that
+    # its outcome is unknown. An error without the hash would invite a second payment.
     try:
         rejection = await rpc.broadcast(transaction)
-    except TimeoutError, TransportError:
+    except TimeoutError, XianException:
         rejection = None
     try:
         receipt = await rpc.wait(tx_hash, wait_seconds)
-    except TimeoutError, TransportError:
+    except TimeoutError, XianException, WalletError:
         receipt = None
     if receipt is not None:
         return receipt
