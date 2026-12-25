@@ -1,96 +1,104 @@
-# Xian Wallet CLI
+# xian-wallet-cli
 
-`xian-wallet` is a terminal wallet for Xian. It combines named accounts,
-encrypted recovery backups, portfolio and activity views, and transaction
-approval for people and agents. The CLI, Textual interface, and signer service
-use the same Xian SDK transaction format.
+[![CI](https://github.com/xian-technology/xian-wallet-cli/actions/workflows/validate.yml/badge.svg)](https://github.com/xian-technology/xian-wallet-cli/actions/workflows/validate.yml)
+[![PyPI](https://img.shields.io/pypi/v/xian-tech-wallet-cli.svg)](https://pypi.org/project/xian-tech-wallet-cli/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/xian-technology/xian-wallet-cli/blob/main/LICENSE)
 
-## Install
+`xian-wallet-cli` is the Xian wallet for the terminal, for people and for AI
+agents. It keeps named accounts with encrypted backups, shows balances and
+activity, and separates preparing a transaction from approving it, so that an agent
+can ask and the owner decides.
 
-Use Python 3.14 and uv on macOS or Linux. From a standalone checkout, run `uv sync --locked` and use
-`uv run --locked xian-wallet`. Install the published wallet with uv.
+Install it from PyPI as
+[`xian-tech-wallet-cli`](https://pypi.org/project/xian-tech-wallet-cli/); the
+command is `xian-wallet`. The [wallet guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md) covers every workflow,
+and the [documentation site](https://docs.xian.technology/tools/xian-wallet-cli)
+has an introduction. To run nodes and networks, use
+[`xian-cli`](https://github.com/xian-technology/xian-cli).
 
-```sh
+## Overview
+
+```mermaid
+flowchart LR
+  Agent["Agent or script"] -->|prepare| Proposal["Proposal file"]
+  Person["Owner"] -->|prepare| Proposal
+  Proposal --> Review["Review: terminal, inbox or Telegram"]
+  Review -->|approve| Approval["Signed approval"]
+  Grant["Scoped grant"] -->|approve within limits| Approval
+  Approval -->|submit| Node["Xian node"]
+```
+
+The command line, the full-screen interface (`xian-wallet ui`) and the signer
+service all use the transaction format of the
+[Python SDK](https://github.com/xian-technology/xian-py).
+
+![The Accounts tab shows a demo balance, public address, and receive QR code](https://raw.githubusercontent.com/xian-technology/xian-wallet-cli/main/docs/screenshots/account-overview.png)
+
+## Quick Start
+
+You need Python 3.14 and [uv](https://docs.astral.sh/uv/) on macOS or Linux.
+
+```bash
 uv tool install xian-tech-wallet-cli
 xian-wallet --help
 ```
 
-The source checkout can build the matching `@xian-tech/client` 0.6.0 engine
-with Git, Node.js 24 and npm. Choose a new local directory.
-
-```sh
-sh scripts/install-matrict-engine.sh "$HOME/xian-matrict-sdk"
-export PATH="$HOME/xian-matrict-sdk/node_modules/.bin:$PATH"
-```
-
-Open `xian-wallet ui` and choose **Private XIAN**, or start with
-`xian-wallet private --help`. Use `receive --private-wallet WALLET --out INVOICE`
-for a one-time invoice and `send --private-wallet WALLET` to prepare a private
-payment. Preview the intent with `--review-only --chi-limit LIMIT`. Creating
-the owner-only native proposal then authorizes a relayable record. Keep it
-on the owner's machine for fee approval and submission. The verifying node
-must serve an enabled MatRiCT+ pool.
-[Private XIAN recovery](docs/WALLET.md#private-xian)
 If uv reports that its executable directory is outside `PATH`, run
 `uv tool update-shell` and open a fresh terminal.
 
-Control the state directory with `--home` or `XIAN_WALLET_HOME`. It defaults
-to `$XDG_STATE_HOME/xian-wallet` or `~/.local/state/xian-wallet`.
+Create an account, back it up and open the interface:
 
-## Accounts and networks
-
-On a strict network, follow [Hybrid account setup](docs/WALLET.md#hybrid-accounts)
-before accepting funds. Only prefund the registration fee at the address
-from `account create-hybrid`. A mnemonic account cannot enroll on a strict chain.
-
-On a network that permits classical accounts, start with a mnemonic.
-
-```sh
+```bash
 xian-wallet account create primary
 xian-wallet account backup primary --out primary.backup.json
 xian-wallet receive primary --qr
 xian-wallet ui
 ```
 
-![The Accounts tab shows a demo balance, public address, and receive QR code](https://raw.githubusercontent.com/xian-technology/xian-wallet-cli/main/docs/screenshots/account-overview.png)
+This uses a mnemonic account, for networks that permit classical accounts. A
+mnemonic account cannot enroll on a strict network: there, follow
+[hybrid account setup](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#hybrid-accounts) before you accept funds, and
+prefund only the registration fee at the address from `account create-hybrid`.
 
-`receive NAME` and the Accounts tab check the selected synced node before
-displaying a public receive address or QR. Strict networks require a registered
-hybrid account. Confirm you have the matching keys separately, especially for
-watch-only accounts. `account list` shows your local address inventory offline.
+## Accounts
 
-Use `account restore NAME --mnemonic-file FILE --index INDEX` for the same
-mnemonic-derived address as the browser and mobile wallets. Use
-`account import-key NAME --key-file FILE` for a previously generated raw
-Ed25519 key, `account derive SOURCE NAME --index INDEX` for another account
-from the same recovery phrase, and `account watch NAME ADDRESS` for a public
-address. `account restore-backup FILE` verifies an encrypted CLI backup before
-restoring it. `account export-recovery NAME --out FILE` writes the mnemonic
-to an owner-only file for offline storage.
+Each command follows `xian-wallet`:
 
-The vault unlocks only for each sensitive operation and prompts for its
-password locally. Trusted signer processes can use `--password-file` for
-an explicitly provisioned owner-only file. Use a separate OS identity or
-host for a signer that serves agents.
+| Command | Purpose |
+| --- | --- |
+| `account restore NAME --mnemonic-file FILE --index INDEX` | restore the same address as in the browser and mobile wallets |
+| `account derive SOURCE NAME --index INDEX` | another account from the same recovery phrase |
+| `account import-key NAME --key-file FILE` | import a raw Ed25519 key |
+| `account watch NAME ADDRESS` | follow a public address |
+| `account restore-backup FILE` | verify and restore an encrypted backup |
+| `account export-recovery NAME --out FILE` | write the mnemonic to an owner-only file for offline storage |
+| `account list` | show local addresses, offline |
 
-The default RPC is `http://127.0.0.1:26657`. For a saved network, obtain the
-chain ID and first-block hash from a trusted source. Add it with
-`network add NAME URL --chain-id ID --first-block-hash HASH`, then select it
-with `network use NAME` or the global `--network NAME` option. Named profiles
-allow explicit HTTPS RPCs. The node must be synced and serve block 1.
-Once you add a profile, the wallet requires at least one saved profile. To
-replace the active profile, add the replacement if needed, select it with
-`network use NAME`, then remove the old profile with `network remove NAME`.
+`receive NAME` and the Accounts tab check the selected, synced node before they show
+an address or QR code. Strict networks need a registered hybrid account. Confirm
+separately that you hold the matching keys, above all for watch-only accounts.
 
-The wallet supports native hybrid registration, key rotation, recovery and
-reviewed transfers using Ed25519 and ML-DSA-65. Offline approval takes the
-encrypted active backup and a separately authenticated copy of the current
-registry record.
-[Hybrid account setup and commands](docs/WALLET.md#hybrid-accounts)
+The vault unlocks only for each sensitive operation and asks for its password
+locally. The wallet also registers, rotates and recovers hybrid accounts that sign
+with Ed25519 and ML-DSA-65.
 
-## Review and send
+## Networks
 
-```sh
+The default RPC is `http://127.0.0.1:26657`. For a saved network, get the chain ID
+and the first-block hash from a trusted source:
+
+```bash
+xian-wallet network add NAME URL --chain-id ID --first-block-hash HASH
+xian-wallet network use NAME
+```
+
+`--network NAME` selects a profile for one command. The node must be synced and
+serve block 1. Once you have added a profile, at least one must stay: to replace the
+active one, add and select its replacement, then run `network remove NAME`.
+
+## Sending and Calling
+
+```bash
 xian-wallet contact add recipient "$RECIPIENT_ADDRESS"
 xian-wallet prepare --from primary --to recipient --amount 1.25 --out proposal.json
 xian-wallet approve proposal.json --account primary --out approval.json --textual
@@ -99,65 +107,113 @@ xian-wallet submit proposal.json --approval approval.json
 
 ![Transfer review showing a demo amount, sender, recipient, network, chi limit, and signing controls](https://raw.githubusercontent.com/xian-technology/xian-wallet-cli/main/docs/screenshots/transaction-review.png)
 
-Use `--token CONTRACT` for a fungible token. `token watch NAME CONTRACT`
-adds a token to `portfolio ACCOUNT`. `activity` reads the local approval and
-receipt journal. `incoming ACCOUNT --token CONTRACT` scans a page of
-BDS-indexed transfers. Use the returned `next_offset` to keep scanning if a
-page lacks matches.
+- `--token CONTRACT` sends a fungible token. `token watch NAME CONTRACT` adds it to
+  `portfolio ACCOUNT`.
+- `activity` reads the local journal of approvals and receipts.
+  `incoming ACCOUNT --token CONTRACT` scans a page of indexed transfers; pass the
+  returned `next_offset` to keep scanning.
+- `call CONTRACT FUNCTION --args ARGS.json` simulates a read-only call, and
+  `prepare-call` prepares a write. Fractional values use `{"__fixed__":"1.25"}`.
+- `dex`, `nft`, `message`, `x402`, `private` and `walletconnect` have their own
+  sections in the [wallet guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md).
 
-Use `call CONTRACT FUNCTION --args ARGS.json` for read-only simulation.
-Use `prepare-call` to prepare a typed write. Generic fractional values use
-`{"__fixed__":"1.25"}`. The simulator and signing flow share the exact
-payload for public calls. Private XIAN records use an explicit local fee budget.
-`dex`, `nft`, `message`, `x402`, `private`, and `walletconnect`
-provide the product-specific workflows in the [wallet guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md).
+After an interruption, use `receipt TX_HASH` or submit the same proposal and
+approval again. The wallet signs a competing proposal with the same nonce only
+through an explicit owner replacement; keep the original hash until one of the two
+is finalized.
 
-## Agent approvals
+### Private XIAN
 
-For public transfers, the agent prepares a proposal and submits it to the trusted signer with
-`agent request`. The owner reviews it using the Textual inbox or a configured
-Telegram bot. The agent then uses `agent fetch` to obtain the signed approval
-and submits it with `submit`. Use `grant` to opt into autonomous, revocable
-transfers within an account, network, asset, recipient, amount, chi budget,
-and expiry. The agent needs the signer socket or an SSH socket forward and
-the relevant bearer credential. [Signer setup and examples](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#agent-approvals)
+Private payments need a local engine, built from the pinned JavaScript SDK with Git,
+Node.js 24 and npm. From a source checkout, choose an unused directory:
+
+```bash
+sh scripts/install-matrict-engine.sh "$HOME/xian-matrict-sdk"
+export PATH="$HOME/xian-matrict-sdk/node_modules/.bin:$PATH"
+```
+
+Then open `xian-wallet ui` and choose **Private XIAN**, or start with
+`xian-wallet private --help`. `receive --private-wallet WALLET --out INVOICE` writes
+a one-time invoice, and `send --private-wallet WALLET` prepares a payment; preview
+it with `--review-only --chi-limit LIMIT`. The proposal authorizes a record that
+others could relay, so keep it on the owner's machine until it is approved and
+submitted. The node must serve an enabled MatRiCT+ pool. See
+[private XIAN recovery](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#private-xian).
+
+## Agent Approvals
+
+An agent prepares a proposal and hands it to the trusted signer with
+`agent request`. The owner reviews it in the inbox of `xian-wallet ui` or through a
+Telegram bot. The agent gets the signed approval with `agent fetch` and sends it with
+`submit`.
+
+`grant` allows autonomous transfers within an account, network, asset, recipient,
+amount, chi budget and expiry, and can be revoked. The agent needs the signer socket,
+or an SSH forward of it, and its bearer credential. Run a signer that serves agents
+under a separate OS identity or on another host; it can use `--password-file` with an
+owner-only file. See [signer setup and examples](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#agent-approvals).
+
+### Output for scripts
 
 Put `--json` before the command for one `xian-wallet-cli/v1` result on stdout.
-Amounts are decimal strings. Normal usage errors go to stderr.
+Amounts are decimal strings, and usage errors go to stderr.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | Command succeeded, or transfer committed successfully |
-| 1 | Admission rejection, failed execution, or failed verification |
-| 2 | Command, input, approval, file, or RPC error |
-| 3 | Final outcome is pending or unknown |
+| 0 | command succeeded, or transfer committed successfully |
+| 1 | admission rejection, failed execution or failed verification |
+| 2 | command, input, approval, file or RPC error |
+| 3 | final outcome is pending or unknown |
 
-After interruption, use `receipt TX_HASH` or retry the same proposal and
-approval. The wallet only signs competing same-nonce proposals through an
-explicit owner replacement. Keep the original hash available until one of
-the competing transactions is finalized.
+## Configuration
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `--home`, `XIAN_WALLET_HOME` | `$XDG_STATE_HOME/xian-wallet` or `~/.local/state/xian-wallet` | where accounts, networks and the journal are kept |
+| `--rpc`, `XIAN_WALLET_RPC` | `http://127.0.0.1:26657` | node to use without a saved network |
+| `--network` | the profile chosen with `network use` | network for one command |
+| `--json` | off | machine-readable result |
+
+## Principles
+
+- **Preparing is not approving.** Whoever builds a transaction cannot send it without
+  the owner's approval or a grant that covers it.
+- **What you review is what is signed.** The simulator and the signing flow share the
+  exact payload of public calls. Private XIAN uses an explicit local fee budget.
+- **Unknown is an outcome.** The wallet reports an unconfirmed transaction as pending
+  and does not send it twice.
+- **Keys stay local.** Agents get approvals, never keys or passwords.
+
+## Key Directories
+
+- `src/xian_wallet_cli/` — commands, vault, signer service, interface and workflows
+- `scripts/` — installer for the private payment engine
+- `tests/` — command, vault, approval and WalletConnect coverage
+- `docs/` — wallet guide, architecture, backlog and screenshots
 
 ## Validation
 
-From a source checkout, use `uv run xian-wallet --help` to run the CLI.
-
-```sh
+```bash
+uv sync --locked
 uv run ruff check
 uv run ruff format --check
 uv run pytest
 node --test tests/walletconnect.test.mjs
 ```
 
-## License
-
-MIT. The optional WalletConnect transport that `walletconnect setup` installs
-is under the [WalletConnect Community License](https://github.com/WalletConnect/walletconnect-monorepo/blob/v2.0/LICENSE.md):
-Portions © 2025 Reown, Inc. All Rights Reserved.
+`uv run --locked xian-wallet --help` runs the wallet from the checkout.
 
 ## Related Docs
 
-- [Wallet guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md)
-- [Architecture](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/ARCHITECTURE.md)
-- [Backlog](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/BACKLOG.md)
-- [Xian Python SDK](https://github.com/xian-technology/xian-py)
-- [Agent wallet skill](https://github.com/xian-technology/xian-ai-skills/blob/main/xian-wallet-cli-skill/SKILL.md)
+- [docs/WALLET.md](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md) — every wallet workflow in depth
+- [AGENTS.md](https://github.com/xian-technology/xian-wallet-cli/blob/main/AGENTS.md) — guidance for AI agents and contributors
+- [docs/ARCHITECTURE.md](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/ARCHITECTURE.md) — components and dependency direction
+- [docs/BACKLOG.md](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/BACKLOG.md) — open work and follow-ups
+- [Agent wallet skill](https://github.com/xian-technology/xian-ai-skills/blob/main/xian-wallet-cli-skill/SKILL.md) — teaches an AI agent to use this wallet
+
+## License
+
+MIT, see [LICENSE](https://github.com/xian-technology/xian-wallet-cli/blob/main/LICENSE). The optional WalletConnect transport that
+`walletconnect setup` installs is under the
+[WalletConnect Community License](https://github.com/WalletConnect/walletconnect-monorepo/blob/v2.0/LICENSE.md):
+Portions © 2025 Reown, Inc. All Rights Reserved.
