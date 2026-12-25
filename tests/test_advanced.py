@@ -15,7 +15,7 @@ SENDER = Wallet("19" * 32)
 RECIPIENT = Wallet("20" * 32).public_key
 
 
-def test_x402_recovery_reuses_permit_and_exact_resource(tmp_path):
+def test_x402_recovery_reuses_permit_and_exact_resource(tmp_path, monkeypatch):
     from xian_py.account_master import account_backup_from_master, create_account_master
     from xian_py.hybrid import HybridWallet
 
@@ -50,6 +50,13 @@ def test_x402_recovery_reuses_permit_and_exact_resource(tmp_path):
     ).valid
     with pytest.raises(WalletError, match="permit nonce"):
         sign_offer(store, different_resource, wallet, 4)
+
+    # Nobody can use the first permit after its deadline, so it holds no other payment up.
+    monkeypatch.setattr("xian_wallet_cli.payments.now", lambda: offer.expires_at)
+    later = different_resource.model_copy(update={"expires_at": offer.expires_at + 180})
+    later_proof = sign_offer(store, later, wallet, 4)
+    assert later_proof.deadline != proof.deadline
+    assert sign_offer(store, later, wallet, 4) == later_proof
 
 
 def test_http_payment_rejects_cleartext_remote_and_url_controls():

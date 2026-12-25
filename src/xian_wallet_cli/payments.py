@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import typer
 from aiohttp import ClientError, ClientSession, ClientTimeout
 from pydantic import field_validator
+from xian_py.permits import parse_contract_time
 from xian_py.transaction import canonical_json
 from xian_py.x402 import (
     PAYMENT_REQUIRED_HEADER,
@@ -202,11 +203,15 @@ def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402Paymen
         ).fetchone()
         if saved:
             old = XianX402PaymentPayload.from_dict(json.loads(saved[0]))
-            if old.payment_id != payment_id:
+            if old.payment_id == payment_id:
+                return old
+            # The token refuses a permit from its deadline on, and runs one per nonce.
+            if parse_contract_time(old.deadline).replace(tzinfo=UTC).timestamp() > now():
                 raise WalletError(
-                    "permit_already_signed", "Another payment was approved with this permit nonce."
+                    "permit_already_signed",
+                    "Another payment was approved with this permit nonce. "
+                    f"Submit it, or approve a new one after {old.deadline} UTC.",
                 )
-            return old
         result = sign_xian_x402_payment(
             offer.requirements,
             wallet,
@@ -215,7 +220,8 @@ def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402Paymen
             deadline=datetime.fromtimestamp(offer.expires_at, UTC),
         )
         db.execute(
-            "INSERT INTO records VALUES ('x402-permit', ?, ?)", (key, json.dumps(result.to_dict()))
+            "INSERT OR REPLACE INTO records VALUES ('x402-permit', ?, ?)",
+            (key, json.dumps(result.to_dict())),
         )
         return result
 
