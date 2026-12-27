@@ -17,6 +17,7 @@ from xian_py.upgrade import old_wallets
 from xian_py.wallet import Wallet
 
 from xian_wallet_cli import agent_cli, cli
+from xian_wallet_cli.addresses import find_accounts
 from xian_wallet_cli.chain import Finality
 from xian_wallet_cli.dashboard import WalletApp
 from xian_wallet_cli.domain import Approval, Network, WalletError, read_proposal, verify_approval
@@ -374,6 +375,40 @@ def test_restoring_finds_every_old_address_and_used_account(wallet):
     assert set(made["found"]) == {row["name"] for row in rows} - {"me"}
     assert {olds[0], olds[7], second} <= {row["address"] for row in rows}
     assert wallet.make("search", "me")["found"] == []
+
+
+def test_the_search_goes_on_behind_every_used_account(wallet):
+    def used(numbers):
+        addresses = [AccountWallet.from_mnemonic(PHRASE, n).public_key for n in numbers]
+        wallet.chain.balances = dict.fromkeys(addresses, 1)
+        return asyncio.run(find_accounts(wallet.chain, PHRASE))[0]
+
+    # Five unused ones in a row end it, and so do twenty used ones.
+    assert used([0, 3, 8, 14]) == [0, 3, 8]
+    assert used(range(25)) == list(range(20))
+
+
+def test_found_accounts_take_free_names(wallet):
+    wallet.make("create", "me-old")
+    olds = [address for address in old_wallets(PHRASE) if address != OLD]
+    numbered = [Wallet.from_mnemonic(PHRASE, account_index=n).public_key for n in range(20)]
+    wallet.chain.listed = set([address for address in olds if address not in numbered][:2])
+    assert sorted(wallet.restore()["found"]) == ["me-old-2", "me-old-3"]
+
+
+def test_only_what_an_account_needs_is_noted(wallet):
+    wallet.path.joinpath("key").write_text("11" * 32)
+    wallet.path.joinpath("key").chmod(0o600)
+    old = Wallet("11" * 32).public_key
+    wallet.chain.up = False
+    wallet.run("account", "watch", "bob", BOB)
+    assert "note" not in wallet.run("account", "list")["accounts"][0]
+    wallet.chain.up, wallet.chain.listed = True, {old}
+    # A single key has no other addresses to look for.
+    note = wallet.make("import-key", "raw", "--key-file", wallet.path / "key")["note"]
+    assert note.startswith("Protect") and "search" not in note
+    wallet.chain = Chain(None, "old-test")
+    assert "note" not in wallet.restore()
 
 
 def test_accounts_of_released_vaults_get_their_new_address(wallet, monkeypatch):
