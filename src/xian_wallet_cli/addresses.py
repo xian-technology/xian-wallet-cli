@@ -258,17 +258,15 @@ def _learned(known: KnownChain, answer: Answer, entries: list[AccountBackup]) ->
     for entry in entries:
         # An address that was shown once stays the one to show.
         if entry.account.kind != "watch" and shown.get(entry.account.address) is None:
-            shown[entry.account.address] = _first_choice(entry, answer, known.strict, usable)
+            shown[entry.account.address] = _first_choice(entry, answer, known.strict)
     return known.model_copy(update={"usable": usable, "shown": shown})
 
 
-def _first_choice(
-    entry: AccountBackup, answer: Answer, strict: bool, usable: list[str]
-) -> str | None:
+def _first_choice(entry: AccountBackup, answer: Answer, strict: bool) -> str | None:
     old = entry.account.address
     if not strict or old in answer.usable or entry.keys_for(answer.chain_id, old):
         return old
-    return entry.account.new_address or (old if old in usable else None)
+    return entry.account.new_address
 
 
 async def address_here(store: Store, node, entry: AccountBackup) -> str:
