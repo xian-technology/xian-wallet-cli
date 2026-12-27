@@ -17,6 +17,7 @@ from .domain import WalletError
 from .permissions import Request, decide
 from .presentation import address_qr, primary_detail, rows, visible
 from .private_cli import WORKFLOWS
+from .review_facts import Facts, read_facts
 from .staking import xian
 from .staking_cli import choices, overview_lines, read_free_stake, read_stake
 from .vault import AccountBackup
@@ -33,15 +34,15 @@ class InboxReview(ModalScreen[bool]):
     #review-error { color: #ff6868; }
     """
 
-    def __init__(self, store, item: Request, account: AccountBackup):
+    def __init__(self, store, item: Request, account: AccountBackup, facts: Facts | None = None):
         super().__init__()
-        self.store, self.item, self.account = store, item, account
+        self.store, self.item, self.account, self.facts = store, item, account, facts
 
     def compose(self) -> ComposeResult:
         plan = self.item.proposal
         with VerticalScroll():
             yield Static(Text(primary_detail(plan), style="bold #adff2f", overflow="fold"))
-            for label, value in rows(plan):
+            for label, value in rows(plan, self.facts):
                 yield Static(Text(f"{label}\n{value}", overflow="fold"))
             yield Static(Text(f"First block\n{plan.network.first_block_hash}", overflow="fold"))
             yield Static(Text(f"Proposal\n{plan.proposal_id}", overflow="fold"))
@@ -239,14 +240,16 @@ class WalletApp(App):
         detail.update(Text(f"{account.name} · {balance}\n{receive}", overflow="fold"))
 
     @on(OptionList.OptionSelected, "#inbox")
-    def open_inbox(self, event: OptionList.OptionSelected) -> None:
+    @work(exclusive=True, group="inbox")
+    async def open_inbox(self, event: OptionList.OptionSelected) -> None:
         item = self.store.read("request", event.option_id, Request)
         if item.status != "awaiting_approval" or item.proposal.expires_at <= now():
             self.notify("This proposal is no longer awaiting approval.")
             return
         for account in self.accounts.values():
             if account.account.address == item.proposal.sender and account.account.kind != "watch":
-                self.push_screen(InboxReview(self.store, item, account), self.refresh_inbox)
+                facts = await read_facts(self.node_factory, item.proposal)
+                self.push_screen(InboxReview(self.store, item, account, facts), self.refresh_inbox)
                 return
         self.notify(
             "Import the sender's signing account to approve this proposal.", severity="warning"

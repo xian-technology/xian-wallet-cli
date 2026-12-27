@@ -10,12 +10,13 @@ from aiohttp import ClientError, ClientSession, ClientTimeout
 from .chain import now
 from .domain import Proposal, WalletError
 from .presentation import primary_detail, rows
+from .review_facts import Facts
 
 RETRY_SECONDS = 5
 
 
-def decision_text(plan: Proposal) -> str:
-    fields = "\n".join(f"{label}: {value}" for label, value in rows(plan))
+def decision_text(plan: Proposal, facts: Facts | None = None) -> str:
+    fields = "\n".join(f"{label}: {value}" for label, value in rows(plan, facts))
     return (
         f"Review {primary_detail(plan)}\n{fields}\n"
         f"First block: {plan.network.first_block_hash}\nProposal: {plan.proposal_id}"
@@ -65,9 +66,9 @@ class Telegram:
             raise WalletError("telegram_unavailable", "The Telegram bot API rejected the request.")
         return result["result"]
 
-    async def ask(self, plan: Proposal) -> bool:
+    async def ask(self, plan: Proposal, facts: Facts | None = None) -> bool:
         plan.require_unexpired(now())
-        review = decision_text(plan)
+        review = decision_text(plan, facts)
         if len(review.encode("utf-16-le")) // 2 > 4096:
             raise WalletError(
                 "telegram_review_too_large", "Review this proposal in the terminal inbox."

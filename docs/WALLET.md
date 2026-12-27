@@ -187,6 +187,13 @@ signing. A previously issued approval remains relayable by anyone holding
 it, and the chain consumes its nonce once. Budgets charge at signing time,
 so an unsubmitted or failed transaction still counts against the grant.
 
+A vote that pays or cancels a treasury payout (`dao.pay`, `dao.cancel_payout`)
+carries only the number of the payout. Each review therefore reads the amount,
+the token and the full recipient from your node, in the terminal, the inbox and
+Telegram. If that fails, the review says so. A person has to decide each time:
+no grant covers these calls, and `approve --yes` refuses them with
+`person_required`.
+
 The owner can sign a competing proposal with `approve --replaces OLD_HASH`
 after resolving the old receipt. Both signed transactions can be relayed,
 and only one can consume the nonce. Keep that operation owner-controlled.

@@ -25,6 +25,7 @@ from .domain import (
     require_simulatable,
     xian_value,
 )
+from .review_facts import Facts, needs_person, payout_review
 
 ACCENT = "#adff2f"
 
@@ -52,7 +53,9 @@ def expiry_text(plan: Proposal) -> str:
 type Reviewed = tuple[str, str, list[tuple[str, str]]]
 
 
-def reviewed_action(plan: Proposal) -> Reviewed:
+def reviewed_action(plan: Proposal, facts: Facts | None = None) -> Reviewed:
+    if needs_person(plan):
+        return payout_review(plan, facts)
     if isinstance(plan, Plan):
         return "Review transfer", f"{plan.amount} XIAN", [("To", plan.recipient)]
     if isinstance(plan, PrivatePlan):
@@ -189,7 +192,7 @@ def fee_warning(plan: Proposal) -> str | None:
     )
 
 
-def rows(plan: Proposal) -> list[tuple[str, str]]:
+def rows(plan: Proposal, facts: Facts | None = None) -> list[tuple[str, str]]:
     warning = fee_warning(plan)
     scope = [
         ("Public fee payer" if isinstance(plan, PrivatePlan) else "From", plan.sender),
@@ -203,14 +206,14 @@ def rows(plan: Proposal) -> list[tuple[str, str]]:
         *([("Fee warning", warning)] if warning else []),
         ("Expires", expiry_text(plan)),
     ]
-    _, _, details = reviewed_action(plan)
+    _, _, details = reviewed_action(plan, facts)
     if isinstance(plan, (Plan, PrivatePlan)):
         return [*details, *scope]
     arguments = json.dumps(plan.payload["kwargs"], ensure_ascii=True, indent=2)
     return [*details, *scope, ("Arguments", arguments)]
 
 
-def preview_data(plan: Proposal) -> dict:
+def preview_data(plan: Proposal, facts: Facts | None = None) -> dict:
     data = {
         **plan.model_dump(mode="json"),
         "proposal_id": plan.proposal_id,
@@ -227,20 +230,20 @@ def preview_data(plan: Proposal) -> dict:
     data["review"] = {
         "title": action_title(plan),
         "summary": primary_detail(plan),
-        "fields": dict(rows(plan)),
+        "fields": dict(rows(plan, facts)),
     }
     if isinstance(plan, Plan):
         data["asset"] = "XIAN"
     return data
 
 
-def render_preview(console: Console, plan: Proposal) -> None:
+def render_preview(console: Console, plan: Proposal, facts: Facts | None = None) -> None:
     fields = [
         (
             "Amount" if isinstance(plan, Plan) else "Call",
             Text(primary_detail(plan), style=f"bold {ACCENT}"),
         ),
-        *((label, Text(value, overflow="fold")) for label, value in rows(plan)),
+        *((label, Text(value, overflow="fold")) for label, value in rows(plan, facts)),
         ("Proposal ID", Text(plan.proposal_id, overflow="fold")),
     ]
     table = Table.grid(padding=(0, 2))
@@ -282,9 +285,9 @@ class ReviewApp(App[bool]):
     Footer { background: #111111; color: #ffffff; }
     """
 
-    def __init__(self, plan: Proposal, *, allow_sign: bool = False):
+    def __init__(self, plan: Proposal, *, facts: Facts | None = None, allow_sign: bool = False):
         super().__init__()
-        self.plan = plan
+        self.plan, self.facts = plan, facts
         self.allow_sign = allow_sign
 
     def compose(self) -> ComposeResult:
@@ -292,7 +295,7 @@ class ReviewApp(App[bool]):
         with VerticalScroll():
             yield Static(f"Xian Wallet  /  {action_title(self.plan)}", classes="title")
             yield Static(Text(primary_detail(self.plan), overflow="fold"), classes="amount")
-            fields = rows(self.plan)
+            fields = rows(self.plan, self.facts)
             identities, attributes = fields[:2], fields[2:]
             for label, value in identities:
                 yield Static(label, classes="label")

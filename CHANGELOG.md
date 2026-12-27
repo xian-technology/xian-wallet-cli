@@ -19,6 +19,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Changed
 
+- Approving a treasury payout shows the amount, the token and the full recipient,
+  or says that they could not be read. `approve --yes` refuses such a call with
+  `person_required`.
 - The optional WalletConnect transport uses version 2.26.2 under the
   WalletConnect Community License. It sends no usage statistics.
 - Private payments need no `--chi-limit`: each step uses its usual limit and

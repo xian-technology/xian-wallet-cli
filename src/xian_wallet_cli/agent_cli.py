@@ -29,6 +29,7 @@ from .files import write_new
 from .permissions import Grant, Request, authorize, decide, enqueue, mint_capability
 from .presentation import ReviewApp, preview_data
 from .profiles import resolve_address
+from .review_facts import facts_now, read_facts
 from .telegram import Telegram
 from .vault import AccountBackup, secret_file
 
@@ -78,7 +79,9 @@ def review_inbox(
     item.proposal.require_unexpired(now())
     if item.status != "awaiting_approval":
         raise WalletError("request_closed", "This request already has a decision.")
-    if not ReviewApp(item.proposal, allow_sign=True).run():
+    if not ReviewApp(
+        item.proposal, facts=facts_now(output.node, item.proposal), allow_sign=True
+    ).run():
         raise WalletError("approval_cancelled", "Review closed. The request remains pending.")
     result = decide(
         output.store,
@@ -384,7 +387,7 @@ def telegram_review(
     if backup.account.address != item.proposal.sender:
         raise WalletError("wrong_signer", "The signing account does not match the sender.")
     bot = Telegram(secret_file(token_file, "Telegram bot-token"), owner_id)
-    accepted = asyncio.run(bot.ask(item.proposal))
+    accepted = asyncio.run(bot.ask(item.proposal, facts_now(output.node, item.proposal)))
     wallet = backup.unlock(password_for(ctx, password_file)) if accepted else None
     fee_limit = asyncio.run(signing_fee_limit(output.node, item.proposal)) if accepted else None
     result = decide(output.store, proposal_id.upper(), wallet, fee_limit=fee_limit)
@@ -412,7 +415,8 @@ def attach_telegram(
                     continue
                 seen.add(proposal_id)
                 try:
-                    accepted = await bot.ask(item.proposal)
+                    facts = await read_facts(node_factory, item.proposal)
+                    accepted = await bot.ask(item.proposal, facts)
                     wallet = (
                         await asyncio.to_thread(unlock_account, store, account_name, password)
                         if accepted

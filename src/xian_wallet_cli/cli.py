@@ -49,6 +49,7 @@ from .payments import payments
 from .presentation import ReviewApp, preview_data, render_preview, visible
 from .private_cli import Fingerprint, private
 from .profiles import Token, contacts, networks, resolve_address, resolve_rpc, tokens
+from .review_facts import facts_now, needs_person
 from .shielded import Authorize, ReviewOnly, shielded
 from .state import Store, default_home
 from .vault import AccountBackup
@@ -89,11 +90,12 @@ class Output:
                 Text(f"{key.replace('_', ' ').capitalize()}  {visible(value)}", overflow="fold")
             )
 
-    def plan(self, plan: Proposal) -> None:
+    def plan(self, plan: Proposal, *, offline: bool = False) -> None:
+        facts = None if offline else facts_now(self.node, plan)
         if self.as_json:
-            self.emit(preview_data(plan))
+            self.emit(preview_data(plan, facts))
         else:
-            render_preview(Console(), plan)
+            render_preview(Console(), plan, facts)
 
     def finality(self, result: Finality) -> None:
         self.emit(result.model_dump(mode="json", exclude_none=True))
@@ -291,7 +293,7 @@ def prepare(
 @app.command()
 def preview(ctx: typer.Context, proposal: Path) -> None:
     """Review a proposal without connecting to a node."""
-    ctx.obj.plan(read_proposal(proposal))
+    ctx.obj.plan(read_proposal(proposal), offline=True)
 
 
 def require_terminal(output: Output) -> None:
@@ -314,7 +316,8 @@ def ui(ctx: typer.Context, proposal: Path | None = None) -> None:
 
             interactive(ctx, action)
     else:
-        ReviewApp(read_proposal(proposal)).run()
+        plan = read_proposal(proposal)
+        ReviewApp(plan, facts=facts_now(ctx.obj.node, plan)).run()
 
 
 @app.command()
@@ -352,6 +355,11 @@ def approve(
         raise WalletError("proposal_mismatch", "This proposal differs from the expected ID.")
     if yes and textual:
         raise WalletError("invalid_options", "Choose either --yes or --textual.")
+    if yes and needs_person(plan):
+        raise WalletError(
+            "person_required",
+            "A payout of the treasury needs a person each time. Approve it without --yes.",
+        )
     if replaces is not None:
         replaces = TypeAdapter(Digest).validate_python(replaces.upper())
     if not yes:
@@ -362,7 +370,7 @@ def approve(
         ):
             raise WalletError("approval_cancelled", "Replacement cancelled.")
         if textual:
-            accepted = ReviewApp(plan, allow_sign=True).run()
+            accepted = ReviewApp(plan, facts=facts_now(output.node, plan), allow_sign=True).run()
         else:
             output.plan(plan)
             accepted = typer.confirm("Approve and sign this transfer?")
