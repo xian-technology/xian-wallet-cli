@@ -34,6 +34,9 @@ it remains available on restart. SDK committed receipts override pending
 attempts. An explicit owner replacement names the previous transaction
 hash and competes for the same nonce.
 
+`proposals.py` makes every public proposal. It asks the journal whether the same
+call may have happened already before it reads the nonce and simulates.
+
 `agent_cli.py` exposes request and approval exchange over a Unix socket.
 The owner configures authentication and authorizes the action through a
 terminal inbox, the Telegram bridge or a preauthorized transfer grant.

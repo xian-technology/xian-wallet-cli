@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 import typer
 
 from .accounts_cli import PasswordFile, password_for
-from .chain import current_private_fee_limit, prepare_call
+from .chain import current_private_fee_limit
 from .chain_apps import owner_review, save_proposal
 from .domain import (
     MAX_NOTE_ATOMS,
@@ -25,6 +25,7 @@ from .matrict import execute, inspect_record, locked_backup, save_backup
 from .matrict_history import finalized_history, pool_scope
 from .private_fees import USUAL_CHI, read_public_xian
 from .profiles import resolve_address
+from .proposals import prepare_call
 
 shielded = typer.Typer(no_args_is_help=True, help="Manage private XIAN on the selected network.")
 Out = Annotated[Path, typer.Option(help="Write a new file without replacing an existing one.")]
@@ -227,6 +228,7 @@ def allowance(
         await active_scope(node)
         return await prepare_call(
             node,
+            ctx.obj.store,
             resolve_address(ctx, sender),
             "currency",
             "approve",
@@ -415,6 +417,7 @@ def prepare_movement(
             args = reviewed_kwargs(scope, result.get("transaction"), operation, amount, target)
             plan = await prepare_call(
                 node,
+                ctx.obj.store,
                 address,
                 NATIVE_POOL,
                 operation,

@@ -1,6 +1,8 @@
 """Persistent signing reservations and outgoing transaction receipts."""
 
+import hashlib
 import sqlite3
+from collections.abc import Callable
 from typing import Literal
 
 from pydantic import Field
@@ -17,7 +19,9 @@ from .domain import (
     Proposal,
     WalletError,
     active_signer_for,
+    canonical_json,
     check_private_plan_fee,
+    native_pool_operation,
     sign_plan,
     verify_approval,
 )
@@ -36,6 +40,8 @@ class Activity(Document):
     private_operation: Literal["allowance"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # What the call does, so that a repeated one is recognized. Older entries have none.
+    purpose: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     height: int | None = None
     chi_used: int | None = None
 
@@ -150,6 +156,7 @@ class Journal:
             contract=plan.payload["contract"],
             function=plan.payload["function"],
             timestamp=now(),
+            purpose=purpose(plan.payload),
             private_operation=(
                 "allowance"
                 if plan.payload["contract"] == "currency"
@@ -208,26 +215,56 @@ async def refresh_activity(node, store: Store, address: str | None = None) -> No
             journal.update(network, result)
 
 
-async def require_settled(node, store: Store, network: Network, sender: str, contract: str) -> None:
+# They follow the time and the price, so the same swap has others a moment later.
+CHANGING = {"deadline", "amountOutMin", "path", "pair"}
+
+
+def purpose(call: dict) -> str:
+    """The same for two calls that do the same thing."""
+    kwargs = {name: value for name, value in call["kwargs"].items() if name not in CHANGING}
+    if native_pool_operation(call["contract"], call["function"]):
+        # Its sealed record never looks the same twice.
+        kwargs = {}
+    text = canonical_json([call["contract"], call["function"], kwargs])
+    return hashlib.sha256(text.encode()).hexdigest().upper()
+
+
+async def require_unrepeated(node, store: Store, network: Network, call: dict) -> None:
+    def same(row: Activity) -> bool:
+        return (row.contract, row.function) == (call["contract"], call["function"]) and (
+            row.purpose in (None, purpose(call))
+        )
+
+    await require_settled(node, store, network, call["sender"], same)
+
+
+async def require_settled(
+    node, store: Store, network: Network, sender: str, same: Callable[[Activity], bool]
+) -> None:
     """Never prepare again what an earlier transaction may have done although its answer was lost.
 
-    Whoever repeats a command after a lost answer would pay twice. So a call of `contract` that
-    turns out to be completed stays in the way until its receipt has been looked up."""
+    Whoever repeats a command after a lost answer would pay twice. So the `same` call that turns
+    out to be completed stays in the way until its receipt has been looked up."""
     journal = Journal(store)
-    for row in open_activity(store, network, sender)[:50]:
+    for row in open_activity(store, network, sender):
+        waiting = row.status == "pending" and now() - row.timestamp < PENDING_SECONDS
+        if not waiting and not same(row):
+            continue
         result = await node.lookup(row.tx_hash)
-        if result is not None and result.status == "completed" and row.contract == contract:
+        if result is None:
+            if waiting:
+                raise WalletError(
+                    "earlier_transaction_open",
+                    f"An earlier transaction of this account is not confirmed yet: {row.tx_hash}. "
+                    "Submit the same files again or look it up with receipt. If it never arrives, "
+                    f"you can go on after {PENDING_SECONDS // 60} minutes.",
+                )
+        elif result.status != "completed":
+            journal.update(network, result)
+        elif same(row):
+            # Any other completed one stays open too: nobody has been told about it yet.
             raise WalletError(
                 "earlier_transaction_completed",
                 f"Your earlier transaction {row.tx_hash} has gone through. "
                 "Look it up with receipt before you go on, so that you don't do it twice.",
-            )
-        if result is not None:
-            journal.update(network, result)
-        elif row.status == "pending" and now() - row.timestamp < PENDING_SECONDS:
-            raise WalletError(
-                "earlier_transaction_open",
-                f"An earlier transaction of this account is not confirmed yet: {row.tx_hash}. "
-                "Submit the same files again or look it up with receipt. If it never arrives, "
-                f"you can go on after {PENDING_SECONDS // 60} minutes.",
             )

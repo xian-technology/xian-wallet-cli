@@ -8,8 +8,6 @@ from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
-from xian_py import chi_to_supply
-from xian_py.chi import CHI_ESTIMATE_MARGIN
 from xian_py.exception import TransportError, TxNotFoundError, TxTimeoutError, XianException
 from xian_py.models import TransactionReceipt
 from xian_py.transaction import (
@@ -29,26 +27,15 @@ from .domain import (
     AccountAuthority,
     Address,
     Approval,
-    CallPlan,
-    Contract,
     Digest,
     Document,
-    Function,
     Network,
-    Plan,
     PrivateFeeLimit,
-    PrivatePlan,
     Proposal,
-    UnsignedPayload,
     WalletError,
-    exact_amount,
-    exact_call_kwargs,
-    native_pool_operation,
     needs_private_fee_policy,
     private_fee_call,
-    require_private_cap,
     require_simulatable,
-    transfer_call,
     verify_approval,
 )
 
@@ -331,74 +318,6 @@ class Rpc:
         return confirmed_receipt(tx_hash, receipt)
 
 
-async def prepare_transfer(
-    rpc: TransferNetwork, sender: str, recipient: str, amount: str, chi_limit: int | None, ttl: int
-) -> Plan:
-    sender = _ADDRESS.validate_python(sender.strip().lower())
-    recipient = _ADDRESS.validate_python(recipient.strip().lower())
-    amount = exact_amount(amount.strip())
-    network = await rpc.identity()
-    nonce = await rpc.nonce(sender)
-    call = transfer_call(sender, recipient, amount, nonce)
-    limits = await estimate_limits(rpc, network, call, chi_limit, ttl)
-    return Plan(
-        network=network, sender=sender, recipient=recipient, amount=amount, nonce=nonce, **limits
-    )
-
-
-async def prepare_call(
-    rpc: TransferNetwork,
-    sender: str,
-    contract: str,
-    function: str,
-    kwargs: dict,
-    chi_limit: int | None,
-    ttl: int,
-    *,
-    pool_id: str | None = None,
-) -> CallPlan:
-    sender = _ADDRESS.validate_python(sender.strip().lower())
-    contract = TypeAdapter(Contract).validate_python(contract)
-    function = TypeAdapter(Function).validate_python(function)
-    kwargs = exact_call_kwargs(contract, function, kwargs)
-    network = await rpc.identity()
-    nonce = await rpc.nonce(sender)
-    call = dict(sender=sender, nonce=nonce, contract=contract, function=function, kwargs=kwargs)
-    if native_pool_operation(contract, function):
-        if pool_id is None:
-            raise WalletError("pool_scope_required", "Use the owner's private wallet workflow.")
-        require_private_cap(chi_limit)
-        (await current_private_fee_limit(rpc, network)).check(chi_limit)
-        created = now()
-        # A local 0 marker means the prepared record has never been sent for simulation.
-        return PrivatePlan(
-            network=network,
-            pool_id=pool_id,
-            **call,
-            chi_limit=chi_limit,
-            chi_estimate=0,
-            created_at=created,
-            expires_at=created + ttl,
-        )
-    return CallPlan(
-        network=network, **call, **await estimate_limits(rpc, network, call, chi_limit, ttl)
-    )
-
-
-async def prepare_payload(rpc: TransferNetwork, payload: UnsignedPayload) -> CallPlan:
-    network = await rpc.identity()
-    if payload.chain_id != network.chain_id:
-        raise WalletError("network_mismatch", "The unsigned transaction is for a different chain.")
-    nonce = await rpc.nonce(payload.sender)
-    if nonce != payload.nonce:
-        raise WalletError(
-            "nonce_changed", "The unsigned transaction's nonce is no longer available."
-        )
-    call = payload.model_dump(exclude={"chain_id", "chi_supplied"})
-    limits = await estimate_limits(rpc, network, call, payload.chi_supplied, 300)
-    return CallPlan(network=network, **call, **limits)
-
-
 def fee_policy_fields(pairs):
     fields = dict(pairs)
     if len(fields) != len(pairs):
@@ -426,35 +345,6 @@ async def signing_fee_limit(node_factory, plan: Proposal) -> PrivateFeeLimit | N
     if needs_private_fee_policy(plan):
         return await current_private_fee_limit(node_factory(), plan.network)
     return None
-
-
-async def estimate_limits(
-    rpc: TransferNetwork, network: Network, call: dict, chi_limit: int | None, ttl: int
-) -> dict:
-    require_simulatable(call["contract"], call["function"], call["kwargs"])
-    fee_limit = None
-    if private_fee_call(call["contract"], call["function"], call["kwargs"]):
-        fee_limit = await current_private_fee_limit(rpc, network)
-        if chi_limit is not None:
-            fee_limit.check(chi_limit)
-    estimate = await rpc.estimate(call)
-    if fee_limit is not None:
-        fee_limit.check(estimate)
-        if chi_limit is None:
-            chi_limit = min(estimate + CHI_ESTIMATE_MARGIN, fee_limit.max_tx_chi)
-    if chi_limit is not None and chi_limit < estimate:
-        raise WalletError("chi_limit_too_low", f"Simulation requires {estimate} chi.")
-    created_at = now()
-    return {
-        "chi_estimate": estimate,
-        "chi_limit": (
-            chi_to_supply(estimate, call["contract"], call["function"])
-            if chi_limit is None
-            else chi_limit
-        ),
-        "created_at": created_at,
-        "expires_at": created_at + ttl,
-    }
 
 
 async def current_authority(rpc: TransferNetwork, network: Network, sender: str):

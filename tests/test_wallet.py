@@ -4,13 +4,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from conftest import NOTHING_SENT
 from typer.testing import CliRunner
 from xian_py.wallet import Wallet
 
 from xian_wallet_cli import cli
 from xian_wallet_cli.activity import Activity, Journal
-from xian_wallet_cli.chain import Finality, prepare_transfer, submit_transfer
+from xian_wallet_cli.chain import Finality, submit_transfer
 from xian_wallet_cli.domain import Network, WalletError, sign_plan
+from xian_wallet_cli.proposals import prepare_transfer
 from xian_wallet_cli.state import Store
 
 SENDER = Wallet("11" * 32)
@@ -57,7 +59,9 @@ class Localnet:
 
 
 def prepare(node):
-    return asyncio.run(prepare_transfer(node, SENDER.public_key, RECIPIENT, "1.25", 6000, 300))
+    return asyncio.run(
+        prepare_transfer(node, NOTHING_SENT, SENDER.public_key, RECIPIENT, "1.25", 6000, 300)
+    )
 
 
 def test_remote_approval_and_retry_after_lost_response():

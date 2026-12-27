@@ -200,7 +200,46 @@ async def payment_nonce(node, offer: Offer) -> int:
     return await node.state(offer.asset, "permit_nonces", offer.sender) or 0
 
 
-def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402PaymentPayload:
+class OpenPayment(Document):
+    """A signed payment whose resource has not arrived yet."""
+
+    offer: Offer
+    permit_nonce: int
+
+
+def payment_answered(store, payment_id: str) -> None:
+    with store.transaction(write=True) as db:
+        forget_payment(db, payment_id)
+
+
+def forget_payment(db, payment_id: str) -> None:
+    db.execute("DELETE FROM records WHERE namespace='x402-open' AND name=?", (payment_id,))
+
+
+def settle_earlier(db, offer: Offer, permit_nonce: int, again: bool) -> None:
+    """Never pay for the same resource again only because the answer to the payment was lost."""
+    for name, data in db.execute(
+        "SELECT name, data FROM records WHERE namespace='x402-open'"
+    ).fetchall():
+        earlier = OpenPayment.model_validate_json(data)
+        # The token used the permit when its nonce has moved on.
+        if earlier.permit_nonce >= permit_nonce or any(
+            getattr(earlier.offer, field) != getattr(offer, field)
+            for field in ("network", "asset", "sender", "url")
+        ):
+            continue
+        if not again:
+            raise WalletError(
+                "earlier_payment_completed",
+                "Your earlier payment for this resource has gone through. Submit its files "
+                "again to get the resource. To pay once more on purpose, approve with --again.",
+            )
+        forget_payment(db, name)
+
+
+def sign_offer(
+    store, offer: Offer, wallet, permit_nonce: int, *, again: bool = False
+) -> XianX402PaymentPayload:
     if offer.expires_at <= now() or offer.expires_at > now() + 300:
         raise WalletError("offer_expired", "The payment offer is outside its approval window.")
     if wallet.public_key != offer.sender:
@@ -231,6 +270,8 @@ def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402Paymen
                     "Another payment was approved with this permit nonce. "
                     f"Submit it, or approve a new one after {old.deadline} UTC.",
                 )
+            forget_payment(db, old.payment_id)
+        settle_earlier(db, offer, permit_nonce, again)
         result = sign_xian_x402_payment(
             offer.requirements,
             wallet,
@@ -241,6 +282,11 @@ def sign_offer(store, offer: Offer, wallet, permit_nonce: int) -> XianX402Paymen
         db.execute(
             "INSERT OR REPLACE INTO records VALUES ('x402-permit', ?, ?)",
             (key, json.dumps(result.to_dict())),
+        )
+        entry = OpenPayment(offer=offer, permit_nonce=permit_nonce)
+        db.execute(
+            "INSERT OR REPLACE INTO records VALUES ('x402-open', ?, ?)",
+            (payment_id, entry.model_dump_json()),
         )
         return result
 
@@ -253,6 +299,9 @@ def approve(
     out: Annotated[Path, typer.Option()],
     password_file: PasswordFile = None,
     yes: bool = False,
+    again: Annotated[
+        bool, typer.Option(help="Pay for this resource once more although it was paid already.")
+    ] = False,
 ) -> None:
     """Sign exactly one reviewed resource, amount and permit."""
     offer = load_document(offer_file, Offer)
@@ -269,7 +318,7 @@ def approve(
     nonce = asyncio.run(payment_nonce(node, offer))
     backup = credential(active_backup, password_for(ctx, password_file), "active", authority)
     wallet = active_signer_for(offer, hybrid_sdk().HybridWallet(backup), authority)
-    result = sign_offer(ctx.obj.store, offer, wallet, nonce)
+    result = sign_offer(ctx.obj.store, offer, wallet, nonce, again=again)
     write_new(out, json.dumps(result.to_dict(), indent=2) + "\n")
     ctx.obj.emit(
         {"offer_id": offer.offer_id, "payment_id": result.payment_id, "approval_file": str(out)}
@@ -308,6 +357,7 @@ def submit(
         raise WalletError("invalid_payment", "The signed payment ID does not match the offer.")
     status, headers, body = asyncio.run(pay(url, approved.to_header()))
     write_new_bytes(out, body)
+    payment_answered(ctx.obj.store, approved.payment_id)
     ctx.obj.emit(
         {
             "http_status": status,

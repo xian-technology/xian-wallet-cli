@@ -10,11 +10,12 @@ import typer
 
 from . import staking
 from .activity import require_settled
-from .chain import now, prepare_call
+from .chain import now
 from .domain import CallPlan, Network, WalletError
 from .files import write_new
 from .presentation import visible
 from .profiles import resolve_address
+from .proposals import prepare_call
 from .staking import (
     Funds,
     Leaving,
@@ -320,7 +321,9 @@ def save_step(
 
 async def prepare_step(node, store, account: str, choose) -> tuple[Step, CallPlan, Review, str]:
     network = await staking_network(node)
-    await require_settled(node, store, network, account, staking.STAKING)
+    await require_settled(
+        node, store, network, account, lambda row: row.contract == staking.STAKING
+    )
     async with node.client as client:
         overview = await staking.read_overview(client, account)
         funds = await staking.read_funds(client, account)
@@ -328,7 +331,7 @@ async def prepare_step(node, store, account: str, choose) -> tuple[Step, CallPla
     permitted = step.kind != "stake" or staking.is_allowed(overview, step)
     call = step.call if permitted else step.permission
     try:
-        plan = await prepare_call(node, account, *call, None, 300)
+        plan = await prepare_call(node, store, account, *call, None, 300)
     except WalletError as exc:
         if exc.code == "simulation_failed" and (sentence := staking.refusal(str(exc))):
             raise WalletError("staking_refused", sentence) from exc

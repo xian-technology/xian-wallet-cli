@@ -3,10 +3,11 @@
 import asyncio
 
 import pytest
+from conftest import NOTHING_SENT
 from xian_py import chi_to_supply
 
-from xian_wallet_cli.chain import prepare_call
 from xian_wallet_cli.domain import Network
+from xian_wallet_cli.proposals import prepare_call
 
 SENDER = "a" * 64
 NETWORK = Network(chain_id="wallet-test", first_block_hash="A" * 64)
@@ -24,7 +25,9 @@ class Node:
 
 
 def limit_of(contract, function, chosen=None):
-    plan = asyncio.run(prepare_call(Node(), SENDER, contract, function, {}, chosen, 300))
+    plan = asyncio.run(
+        prepare_call(Node(), NOTHING_SENT, SENDER, contract, function, {}, chosen, 300)
+    )
     assert plan.chi_estimate == 4968
     return plan.chi_limit
 

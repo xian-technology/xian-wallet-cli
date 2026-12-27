@@ -1,4 +1,9 @@
+from types import SimpleNamespace
+
 import pytest
+
+# The journal of a wallet that has not sent anything yet.
+NOTHING_SENT = SimpleNamespace(entries=lambda *_: [])
 
 
 @pytest.fixture(autouse=True)

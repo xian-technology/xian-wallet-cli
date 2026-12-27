@@ -12,11 +12,11 @@ from pydantic import TypeAdapter
 from xian_py.wallet import verify_msg
 
 from .accounts_cli import PasswordFile, password_for
-from .chain import prepare_call
 from .domain import Address, Contract, WalletError, exact_amount
 from .files import write_new
 from .permissions import decimal_text, units
 from .profiles import resolve_address
+from .proposals import prepare_call
 from .vault import AccountBackup
 
 dex = typer.Typer(no_args_is_help=True, help="Quote and prepare bounded single-pair DEX swaps.")
@@ -133,7 +133,7 @@ def prepare_swap(
             },
         }
         return await prepare_call(
-            node, address, ROUTER, "swapExactTokenForToken", args, None, expires_in
+            node, ctx.obj.store, address, ROUTER, "swapExactTokenForToken", args, None, expires_in
         )
 
     save_proposal(ctx, asyncio.run(draft()), out)
@@ -153,6 +153,7 @@ def allowance(
     exact = "0" if units(amount) == 0 else exact_amount(amount)
     call = prepare_call(
         ctx.obj.node(),
+        ctx.obj.store,
         resolve_address(ctx, sender),
         token,
         "approve",
@@ -195,6 +196,7 @@ def transfer_nft(
     """Prepare a reviewed XSC-0005 NFT transfer."""
     call = prepare_call(
         ctx.obj.node(),
+        ctx.obj.store,
         resolve_address(ctx, sender),
         collection,
         "transfer",

@@ -2,6 +2,7 @@ import asyncio
 import json
 
 import pytest
+from conftest import NOTHING_SENT
 from rich.text import Text
 from typer.testing import CliRunner
 
@@ -382,8 +383,9 @@ def test_deposit_selects_only_exact_allowance_and_compares_genesis(tmp_path, mon
 
 @pytest.mark.parametrize("operation", ["deposit", "pay", "withdraw"])
 def test_native_records_never_reach_remote_simulation(operation):
-    from xian_wallet_cli.chain import Rpc, prepare_call, prepare_payload
+    from xian_wallet_cli.chain import Rpc
     from xian_wallet_cli.domain import NATIVE_POOL, Network, UnsignedPayload, WalletError
+    from xian_wallet_cli.proposals import prepare_call, prepare_payload
 
     class Node:
         async def fee_policy(self):
@@ -403,7 +405,15 @@ def test_native_records_never_reach_remote_simulation(operation):
     def prepare(cap, pool):
         return asyncio.run(
             prepare_call(
-                node, "ab" * 32, NATIVE_POOL, operation, {"record": "YQ=="}, cap, 300, pool_id=pool
+                node,
+                NOTHING_SENT,
+                "ab" * 32,
+                NATIVE_POOL,
+                operation,
+                {"record": "YQ=="},
+                cap,
+                300,
+                pool_id=pool,
             )
         )
 
@@ -425,7 +435,7 @@ def test_native_records_never_reach_remote_simulation(operation):
         kwargs={"record": "YQ=="},
     )
     with pytest.raises(WalletError) as err:
-        asyncio.run(prepare_payload(node, payload))
+        asyncio.run(prepare_payload(node, NOTHING_SENT, payload))
     assert err.value.code == "private_simulation_forbidden"
     with pytest.raises(WalletError) as err:
         asyncio.run(Rpc("http://127.0.0.1:1").call(NATIVE_POOL, operation, payload.kwargs))

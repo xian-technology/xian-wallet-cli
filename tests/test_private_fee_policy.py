@@ -3,8 +3,9 @@ import base64
 import json
 
 import pytest
+from conftest import NOTHING_SENT
 
-from xian_wallet_cli import chain
+from xian_wallet_cli import chain, proposals
 from xian_wallet_cli.domain import NATIVE_POOL, CallPlan, Network, WalletError, sign_plan
 
 NETWORK = Network(chain_id="local", first_block_hash="A" * 64)
@@ -38,7 +39,9 @@ class Node:
 
 def allowance(node, limit):
     return asyncio.run(
-        chain.prepare_call(node, "a" * 64, "currency", "approve", ALLOWANCE, limit, 300)
+        proposals.prepare_call(
+            node, NOTHING_SENT, "a" * 64, "currency", "approve", ALLOWANCE, limit, 300
+        )
     )
 
 
@@ -48,8 +51,9 @@ def test_scoped_record_checks_dynamic_boundary_without_simulation(operation):
 
     def prepare(limit):
         return asyncio.run(
-            chain.prepare_call(
+            proposals.prepare_call(
                 node,
+                NOTHING_SENT,
                 "a" * 64,
                 NATIVE_POOL,
                 operation,
@@ -170,12 +174,12 @@ def test_generic_prepare_checks_only_the_native_xian_pool_allowance():
         chi_supplied=450,
     )
     with pytest.raises(WalletError, match="fee policy"):
-        asyncio.run(chain.prepare_payload(node, payload))
+        asyncio.run(proposals.prepare_payload(node, NOTHING_SENT, payload))
     for other in (
         payload.model_copy(update={"contract": "con_token"}),
         payload.model_copy(update={"kwargs": {**ALLOWANCE, "to": "b" * 64}}),
     ):
-        assert asyncio.run(chain.prepare_payload(node, other)).chi_limit == 450
+        assert asyncio.run(proposals.prepare_payload(node, NOTHING_SENT, other)).chi_limit == 450
 
 
 def test_lowered_limit_stops_previously_prepared_inbox_and_explicit_signing(tmp_path, monkeypatch):
@@ -190,7 +194,9 @@ def test_lowered_limit_stops_previously_prepared_inbox_and_explicit_signing(tmp_
     signer = Wallet("ab" * 32)
     store = Store(tmp_path / "state")
     plan = asyncio.run(
-        chain.prepare_call(node, signer.public_key, "currency", "approve", ALLOWANCE, 300_000, 300)
+        proposals.prepare_call(
+            node, NOTHING_SENT, signer.public_key, "currency", "approve", ALLOWANCE, 300_000, 300
+        )
     )
     file = tmp_path / "plan"
     file.write_text(plan.model_dump_json())
@@ -297,7 +303,7 @@ def test_generic_allowance_never_sends_unexpected_data_for_simulation(bad_kwargs
         chi_supplied=300000,
     )
     with pytest.raises(WalletError, match="public allowance|XIAN amount"):
-        asyncio.run(chain.prepare_payload(node, payload))
+        asyncio.run(proposals.prepare_payload(node, NOTHING_SENT, payload))
     assert not node.simulated
 
 

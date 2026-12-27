@@ -19,6 +19,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Changed
 
+- Every command that prepares a transaction refuses to repeat one whose answer was
+  lost: `earlier_transaction_open` while the outcome is unknown, at most for ten
+  minutes, and `earlier_transaction_completed` until its receipt has been read.
+  Scripts have to handle both codes, see [Lost answers](docs/WALLET.md#lost-answers).
+- `x402 approve` refuses to pay for a resource again when an earlier payment went
+  through but the resource never arrived (`earlier_payment_completed`). Use
+  `--again` to pay once more on purpose.
 - Approving a treasury payout shows the amount, the token and the full recipient,
   or says that they could not be read. `approve --yes` refuses such a call with
   `person_required`.

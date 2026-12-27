@@ -10,12 +10,12 @@ import typer
 from . import shielded
 from .accounts_cli import PasswordFile, password_for
 from .activity import Activity, refresh_activity
-from .chain import prepare_call
 from .domain import NATIVE_POOL, WalletError, atom_amount, xian_value
 from .files import write_new
 from .matrict import ONE_PRIVATE_PIECE, execute, locked_backup, save_backup
 from .private_fees import USUAL_CHI, read_public_xian
 from .profiles import resolve_address
+from .proposals import prepare_call
 from .shielded import Authorize, DraftOut, Out, ReviewOnly
 
 private = typer.Typer(
@@ -161,6 +161,7 @@ def deposit(
             return None
         step = await prepare_call(
             node,
+            ctx.obj.store,
             address,
             "currency",
             "approve",

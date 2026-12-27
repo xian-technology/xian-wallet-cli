@@ -92,7 +92,7 @@ def private(tmp_path, monkeypatch):
         case.engine.append((op, fields))
         return {"ok": True, "backup": ENVELOPE, "transaction": {}}
 
-    async def prepared(_node, sender, contract, function, args, cap, ttl, *, pool_id):
+    async def prepared(_node, _store, sender, contract, function, args, cap, ttl, *, pool_id):
         plan = PrivatePlan(
             network=NETWORK,
             pool_id=pool_id,

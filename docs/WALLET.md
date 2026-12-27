@@ -136,6 +136,24 @@ snapshot of the current nonce, simulation and fee ceiling. Prepare a fresh
 proposal for changed parameters or a stale nonce. After an ambiguous RPC
 response, resolve the original hash before preparing a replacement.
 
+## Lost answers
+
+A command that prepares a transaction first checks what this wallet home has sent.
+So repeating it after a lost answer never pays twice:
+
+| Error code | Meaning | What to do |
+| --- | --- | --- |
+| `earlier_transaction_open` | a transaction of this account has no receipt yet | submit the same files again, or wait; after 10 minutes the command works again |
+| `earlier_transaction_completed` | the same call went through and nobody has seen it | read it with `receipt TX_HASH`, then decide whether you want to do it again |
+| `earlier_payment_completed` | an x402 payment for this resource went through, but the resource never arrived | submit its files again, or pay once more with `x402 approve --again` |
+
+The same call means the same contract, function and arguments. A new price, route
+or deadline does not make a swap another one, and one staking step stands for all.
+A different payment only waits while the outcome of the earlier one is open. Once
+an answer has arrived, the same payment can be made again at once, and several
+proposals can lie ready next to each other. The check knows only its own wallet
+home, so prepare and submit with the same one.
+
 ## Agent approvals
 
 On the trusted signer host, save a random 32-byte hex request token to an
@@ -248,13 +266,8 @@ if a step costs more than it brings, or if the validator would fall below the
 stake it needs. The stake of your own validator is managed with the validator's
 tools.
 
-If an answer is lost, repeat the command. It checks what this wallet home has sent
-and never prepares the step a second time by mistake:
-
-| Error code | Meaning | What to do |
-| --- | --- | --- |
-| `earlier_transaction_completed` | it went through | read it with `receipt TX_HASH`, then look at `staking show` |
-| `earlier_transaction_open` | not known yet | submit the same files again, or wait; after 10 minutes the command works again |
+If an answer is lost, see [Lost answers](#lost-answers). After a completed step, look at
+`staking show` before you prepare the next one.
 
 In `xian-wallet ui`, open **Staking**, select an account and choose a step. The
 terminal then asks for the amount and the proposal file. The **Accounts** tab
@@ -291,6 +304,7 @@ from the node.
 The agent runs `x402 submit offer.json payment.json --out response.data`.
 If the answer is lost, the payment may still have gone through and the error is
 `payment_unconfirmed`. Submit the same approval file again: it cannot pay twice.
+Until the resource has arrived, `x402 approve` refuses another payment for it.
 This flow uses GET resources and the SDK's Xian x402 v2 exact profile.
 
 ## Private XIAN

@@ -24,9 +24,6 @@ from .chain import (
     Finality,
     Rpc,
     now,
-    prepare_call,
-    prepare_payload,
-    prepare_transfer,
     signing_fee_limit,
     submit_transfer,
 )
@@ -49,6 +46,7 @@ from .payments import payments
 from .presentation import ReviewApp, preview_data, render_preview, visible
 from .private_cli import Fingerprint, private
 from .profiles import Token, contacts, networks, resolve_address, resolve_rpc, tokens
+from .proposals import prepare_call, prepare_payload, prepare_transfer
 from .review_facts import facts_now, needs_person
 from .shielded import Authorize, ReviewOnly, shielded
 from .state import Store, default_home
@@ -281,10 +279,14 @@ def prepare(
     sender = resolve_address(ctx, sender)
     recipient = resolve_address(ctx, recipient, "contact")
     if token == "currency":
-        proposal = prepare_transfer(node, sender, recipient, amount, chi_limit, expires_in)
+        proposal = prepare_transfer(
+            node, output.store, sender, recipient, amount, chi_limit, expires_in
+        )
     else:
         args = {"to": recipient, "amount": {"__fixed__": exact_amount(amount)}}
-        proposal = prepare_call(node, sender, token, "transfer", args, chi_limit, expires_in)
+        proposal = prepare_call(
+            node, output.store, sender, token, "transfer", args, chi_limit, expires_in
+        )
     plan = asyncio.run(proposal)
     write_new(out, plan.model_dump_json() + "\n")
     output.plan(plan)
@@ -477,6 +479,7 @@ def create_call(
     plan = asyncio.run(
         prepare_call(
             output.node(),
+            output.store,
             resolve_address(ctx, sender),
             contract,
             function,
@@ -561,7 +564,7 @@ def prepare_unsigned_payload(
 ) -> None:
     """Review a supplied unsigned transaction without rewriting its nonce or limit."""
     payload = UnsignedPayload.model_validate(read_arguments(payload_file))
-    plan = asyncio.run(prepare_payload(ctx.obj.node(), payload))
+    plan = asyncio.run(prepare_payload(ctx.obj.node(), ctx.obj.store, payload))
     write_new(out, plan.model_dump_json() + "\n")
     ctx.obj.plan(plan)
 
