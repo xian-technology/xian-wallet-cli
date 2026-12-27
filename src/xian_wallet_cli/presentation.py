@@ -17,6 +17,7 @@ from xian_py import chi_estimate_margin
 
 from .chain import now
 from .domain import (
+    CallPlan,
     Plan,
     PrivatePlan,
     Proposal,
@@ -48,36 +49,14 @@ def expiry_text(plan: Proposal) -> str:
     return datetime.fromtimestamp(plan.expires_at, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
+type Reviewed = tuple[str, str, list[tuple[str, str]]]
+
+
+def reviewed_action(plan: Proposal) -> Reviewed:
     if isinstance(plan, Plan):
         return "Review transfer", f"{plan.amount} XIAN", [("To", plan.recipient)]
     if isinstance(plan, PrivatePlan):
-        intent = (
-            [
-                (
-                    "Private payment",
-                    "Match the proposal ID from your trusted local review "
-                    "of the amount and invoice. The public record hides both.",
-                )
-            ]
-            if plan.function == "pay"
-            else []
-        )
-        if "amount_atoms" in plan.public_record:
-            amount = xian_value(plan.public_record["amount_atoms"])
-            intent.append(("Public amount", f"{amount} XIAN"))
-        return (
-            "Review private XIAN call",
-            plan.function,
-            [
-                *intent,
-                ("Pool ID", plan.pool_id),
-                *[
-                    (key.replace("_", " ").capitalize(), str(value))
-                    for key, value in plan.public_record.items()
-                ],
-            ],
-        )
+        return reviewed_private(plan)
     require_simulatable(plan.contract, plan.function, plan.kwargs)
     args = plan.payload["kwargs"]
     if plan.contract == "con_dex" and plan.function == "swapExactTokenForToken":
@@ -90,6 +69,43 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
                 ("Pair", visible(args.get("pair"))),
             ],
         )
+    if plan.contract == "validators":
+        found = reviewed_staking(plan.function, args)
+    else:
+        found = reviewed_token(plan, args)
+    return found or ("Review contract call", f"{plan.contract}.{plan.function}", [])
+
+
+def reviewed_private(plan: PrivatePlan) -> Reviewed:
+    intent = (
+        [
+            (
+                "Private payment",
+                "Match the proposal ID from your trusted local review "
+                "of the amount and invoice. The public record hides both.",
+            )
+        ]
+        if plan.function == "pay"
+        else []
+    )
+    if "amount_atoms" in plan.public_record:
+        amount = xian_value(plan.public_record["amount_atoms"])
+        intent.append(("Public amount", f"{amount} XIAN"))
+    return (
+        "Review private XIAN call",
+        plan.function,
+        [
+            *intent,
+            ("Pool ID", plan.pool_id),
+            *[
+                (key.replace("_", " ").capitalize(), str(value))
+                for key, value in plan.public_record.items()
+            ],
+        ],
+    )
+
+
+def reviewed_token(plan: CallPlan, args: dict) -> Reviewed | None:
     if plan.function == "approve" and set(args) == {"amount", "to"}:
         return (
             "Review allowance",
@@ -114,7 +130,22 @@ def reviewed_action(plan: Proposal) -> tuple[str, str, list[tuple[str, str]]]:
                 ("To", visible(args["to"])),
             ],
         )
-    return "Review contract call", f"{plan.contract}.{plan.function}", []
+    return None
+
+
+def reviewed_staking(function: str, args: dict) -> Reviewed | None:
+    amount = f"{wire_amount(args.get('amount'))} XIAN"
+    match function, sorted(args):
+        case "delegate", ["amount", "validator"]:
+            return "Review stake", amount, [("With", visible(args["validator"]))]
+        case "undelegate", ["amount", "validator"]:
+            return "Review taking out", amount, [("From", visible(args["validator"]))]
+        case "claim_rewards", ["validator"]:
+            return "Review collecting rewards", "Rewards", [("From", visible(args["validator"]))]
+        case "claim_unbond", ["unbond_id"]:
+            number = visible(args["unbond_id"])
+            return "Review move to wallet", f"Taken out stake, number {number}", []
+    return None
 
 
 def wire_amount(value) -> str:

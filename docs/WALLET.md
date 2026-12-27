@@ -206,6 +206,53 @@ Use `nft inspect COLLECTION TOKEN_ID` to read ownership and metadata.
 `nft transfer COLLECTION TOKEN_ID --from ACCOUNT --to RECIPIENT --out
 nft.json` uses the same approval flow as a fungible transfer.
 
+## Staking
+
+Stake XIAN with a validator, one of the computers that run the network, and get
+a part of the fees people pay. Nobody can promise an amount, and a penalty for
+the validator takes the same part of your stake.
+
+`staking validators` lists them, first those that earn and keep the least.
+Names are written by the validators themselves, so compare the address.
+`staking show ACCOUNT` shows your stake at what it is worth now, the rewards to
+collect, what is on its way out and what you received so far. `unknown` there
+means that the node keeps no history. With `--json`, it is `null`.
+
+```sh
+xian-wallet staking stake VALIDATOR 100 --from primary --out step1.json
+xian-wallet approve step1.json --account primary --out step1.approval.json
+xian-wallet submit step1.json --approval step1.approval.json
+xian-wallet staking stake VALIDATOR 100 --from primary --out step2.json
+```
+
+The first proposal lets the staking contract take exactly this amount. After its
+completed receipt, the same command prepares the stake itself. `operation` in the
+result says which one it is: `allow` or `stake`. To cancel an unused permission,
+use `dex allowance currency 0 --spender validators --from primary --out cancel.json`.
+
+`staking collect VALIDATOR` moves the rewards to your balance. Staking more or
+taking out pays them as well. `staking take-out VALIDATOR 50` takes out a part,
+and without an amount everything. The date is in `staking show` with a number:
+once it is free, `staking fetch NUMBER` moves it to your balance.
+
+The wallet keeps 20 XIAN free for each validator you have stake with, to pay the
+fees of taking it out, and says how much you can stake at most. The review warns
+if a step costs more than it brings, or if the validator would fall below the
+stake it needs. The stake of your own validator is managed with the validator's
+tools.
+
+If an answer is lost, repeat the command. It checks what this wallet home has sent
+and never prepares the step a second time by mistake:
+
+| Error code | Meaning | What to do |
+| --- | --- | --- |
+| `earlier_transaction_completed` | it went through | read it with `receipt TX_HASH`, then look at `staking show` |
+| `earlier_transaction_open` | not known yet | submit the same files again, or wait; after 10 minutes the command works again |
+
+In `xian-wallet ui`, open **Staking**, select an account and choose a step. The
+terminal then asks for the amount and the proposal file. The **Accounts** tab
+says when stake you took out is free.
+
 ## Message signing and WalletConnect
 
 `message sign MESSAGE_FILE --account ACCOUNT --out signature.json` displays

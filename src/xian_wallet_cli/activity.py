@@ -183,19 +183,51 @@ class Journal:
             )
 
 
-async def refresh_activity(node, store: Store, address: str | None = None) -> None:
-    network = await node.identity()
-    journal = Journal(store)
+OPEN = ("approved", "pending", "rejected")
+# Twice as long as nodes keep a transaction waiting, as in the other wallets.
+PENDING_SECONDS = 600
+
+
+def open_activity(store: Store, network: Network, address: str | None) -> list[Activity]:
+    """Transactions without a receipt, the newest first."""
     entries = sorted(
         store.entries("activity", Activity), key=lambda item: item.timestamp, reverse=True
     )
-    open_entries = [
+    return [
         row
         for row in entries
-        if row.network == network
-        and address in (None, row.sender)
-        and row.status in ("approved", "pending", "rejected")
+        if row.network == network and address in (None, row.sender) and row.status in OPEN
     ]
-    for row in open_entries[:50]:
+
+
+async def refresh_activity(node, store: Store, address: str | None = None) -> None:
+    network = await node.identity()
+    journal = Journal(store)
+    for row in open_activity(store, network, address)[:50]:
         if result := await node.lookup(row.tx_hash):
             journal.update(network, result)
+
+
+async def require_settled(node, store: Store, network: Network, sender: str, contract: str) -> None:
+    """Never prepare again what an earlier transaction may have done although its answer was lost.
+
+    Whoever repeats a command after a lost answer would pay twice. So a call of `contract` that
+    turns out to be completed stays in the way until its receipt has been looked up."""
+    journal = Journal(store)
+    for row in open_activity(store, network, sender)[:50]:
+        result = await node.lookup(row.tx_hash)
+        if result is not None and result.status == "completed" and row.contract == contract:
+            raise WalletError(
+                "earlier_transaction_completed",
+                f"Your earlier transaction {row.tx_hash} has gone through. "
+                "Look it up with receipt before you go on, so that you don't do it twice.",
+            )
+        if result is not None:
+            journal.update(network, result)
+        elif row.status == "pending" and now() - row.timestamp < PENDING_SECONDS:
+            raise WalletError(
+                "earlier_transaction_open",
+                f"An earlier transaction of this account is not confirmed yet: {row.tx_hash}. "
+                "Submit the same files again or look it up with receipt. If it never arrives, "
+                f"you can go on after {PENDING_SECONDS // 60} minutes.",
+            )

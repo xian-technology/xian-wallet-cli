@@ -56,6 +56,10 @@ and chooses a local chi cap before authorizing that step. Native generation,
 inspection and signing run locally. RPC simulation and remote signer brokers
 reject pool records. Status and agent reviews contain only derived fields.
 Native proposals have their own version and bind the genesis pool ID in the approval.
+`staking.py` holds the staking rules as plain functions: what the contract says,
+how much is possible and how a step is explained. They follow the JavaScript SDK,
+so all wallets show the same amounts. `staking_cli.py` turns a step into a contract
+proposal for the commands and the Textual wallet.
 The optional WalletConnect sidecar validates session scope and invokes
 the same CLI review and signer for each write.
 

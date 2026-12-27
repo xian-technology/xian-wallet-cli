@@ -17,6 +17,8 @@ from .domain import WalletError
 from .permissions import Request, decide
 from .presentation import address_qr, primary_detail, rows, visible
 from .private_cli import WORKFLOWS
+from .staking import xian
+from .staking_cli import choices, overview_lines, read_free_stake, read_stake
 from .vault import AccountBackup
 
 
@@ -99,7 +101,7 @@ class WalletApp(App):
     #brand { color: #adff2f; text-style: bold; padding: 1 2; }
     TabPane { padding: 0 2; }
     OptionList { height: auto; max-height: 10; border: round #4d7f00; }
-    #private-actions { max-height: 12; }
+    #private-actions, #staking-actions { max-height: 12; }
     .details { height: auto; margin: 1 0; }
     VerticalScroll { height: 1fr; }
     """
@@ -108,24 +110,32 @@ class WalletApp(App):
         super().__init__()
         self.store, self.node_factory = store, node_factory
         self.inbox_digest: tuple = ()
+        self.staking_choices: list = []
         self.accounts = {p.account.name: p for p in store.entries("account", AccountBackup)}
+
+    def account_options(self) -> list[Option]:
+        return [Option(Text(name), id=name) for name in self.accounts]
 
     def compose(self) -> ComposeResult:
         yield Label("Xian Wallet", id="brand")
         with TabbedContent():
             with TabPane("Accounts", id="accounts-tab"):
                 with VerticalScroll():
-                    yield OptionList(
-                        *(
-                            Option(Text(p.account.name), id=p.account.name)
-                            for p in self.accounts.values()
-                        ),
-                        id="accounts",
-                    )
+                    yield OptionList(*self.account_options(), id="accounts")
                     caption = "Select an account to view its address and balance."
                     if not self.accounts:
                         caption = "Create or restore an account with xian-wallet account."
                     yield Static(caption, id="account-detail", classes="details")
+            with TabPane("Staking", id="staking-tab"):
+                with VerticalScroll():
+                    yield OptionList(*self.account_options(), id="staking-accounts")
+                    yield Static(
+                        "Stake XIAN with a validator, one of the computers that run the network, "
+                        "and get a part of the fees people pay. Select an account.",
+                        id="staking-detail",
+                        classes="details",
+                    )
+                    yield OptionList(id="staking-actions")
             with TabPane("Private XIAN", id="private-tab"):
                 with VerticalScroll():
                     yield Static(
@@ -150,6 +160,29 @@ class WalletApp(App):
     @on(OptionList.OptionSelected, "#private-actions")
     def select_private_workflow(self, event: OptionList.OptionSelected) -> None:
         self.exit(event.option_id)
+
+    @on(OptionList.OptionSelected, "#staking-accounts")
+    @work(exclusive=True, group="staking")
+    async def show_stake(self, event: OptionList.OptionSelected) -> None:
+        account = self.accounts[event.option_id].account
+        detail = self.query_one("#staking-detail", Static)
+        actions = self.query_one("#staking-actions", OptionList).clear_options()
+        self.staking_choices = []
+        detail.update(Text(f"{account.name} · Loading your stake…"))
+        try:
+            overview, received = await read_stake(self.node_factory(), account.address)
+        except (WalletError, XianException, OSError) as error:
+            detail.update(Text(f"Your stake could not be loaded. {visible(error)}"))
+            return
+        lines = [account.name, *overview_lines(overview, received)]
+        detail.update(Text("\n".join(lines), overflow="fold"))
+        found = choices(overview, account.name)
+        self.staking_choices = [choice for _, choice in found]
+        actions.add_options(Option(Text(label)) for label, _ in found)
+
+    @on(OptionList.OptionSelected, "#staking-actions")
+    def select_staking_step(self, event: OptionList.OptionSelected) -> None:
+        self.exit(self.staking_choices[event.option_index])
 
     def activity_text(self) -> Text:
         rows = sorted(
@@ -194,6 +227,15 @@ class WalletApp(App):
             balance = "RPC balance unavailable"
         else:
             balance = f"{amount} XIAN"
+        try:
+            free = await read_free_stake(self.node_factory(), account.address)
+        except WalletError, XianException, OSError:
+            free = "0"
+        if free != "0":
+            balance += (
+                f"\n{xian(free)} are free. You took this stake out. "
+                "Move it to your wallet in Staking."
+            )
         detail.update(Text(f"{account.name} · {balance}\n{receive}", overflow="fold"))
 
     @on(OptionList.OptionSelected, "#inbox")

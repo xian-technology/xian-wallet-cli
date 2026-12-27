@@ -16,7 +16,7 @@ from rich.text import Text
 from xian_py.exception import XianException
 from xian_py.wallet import Wallet
 
-from . import upgrade_cli  # noqa: F401  (adds account upgrade)
+from . import staking_cli, upgrade_cli  # noqa: F401  (adds account upgrade)
 from .accounts_cli import PasswordFile, accounts, password_for, receive
 from .activity import Activity, Journal, refresh_activity, reserve_signing
 from .agent_cli import agent, grants, inbox
@@ -146,6 +146,7 @@ app.add_typer(message, name="message")
 app.add_typer(payments, name="x402")
 app.add_typer(private, name="private")
 app.add_typer(shielded, name="shielded")
+app.add_typer(staking_cli.stakes, name="staking")
 app.add_typer(walletconnect, name="walletconnect")
 app.add_typer(contacts, name="contact")
 app.add_typer(networks, name="network")
@@ -306,7 +307,9 @@ def ui(ctx: typer.Context, proposal: Path | None = None) -> None:
     require_terminal(ctx.obj)
     if proposal is None:
         action = WalletApp(ctx.obj.store, ctx.obj.node).run()
-        if action is not None:
+        if isinstance(action, staking_cli.Choice):
+            staking_cli.interactive(ctx, action)
+        elif action is not None:
             from .private_cli import interactive
 
             interactive(ctx, action)

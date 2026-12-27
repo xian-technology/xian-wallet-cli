@@ -261,6 +261,16 @@ class Rpc:
             ],
         }
 
+    async def has_function(self, contract: str, function: str) -> bool:
+        async with self.client as client:
+            data = await abci_query_async(
+                self.url, f"/contract_methods/{contract}", session=client.session
+            )
+        value = data["result"]["response"]["value"]
+        # The node sends one zero byte for a contract that does not exist.
+        found = json.loads(base64.b64decode(value or "").strip(b"\0") or "{}")
+        return any(method["name"] == function for method in found.get("methods", []))
+
     async def nonce(self, sender: str) -> int:
         async with self.client as client:
             return await get_nonce_async(self.url, sender, session=client.session)

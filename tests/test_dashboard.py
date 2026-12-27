@@ -28,6 +28,9 @@ def test_dashboard_checks_watch_only_account_before_showing_address(tmp_path, st
             assert address == account.address
             return "12.5"
 
+        async def has_function(self, _contract, _function):
+            return False
+
     async def verify():
         app = WalletApp(store, Node)
         async with app.run_test(size=(88, 30)) as pilot:

@@ -13,6 +13,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   at any point.
 - `private prepare-spending` adds the second piece that a private payment needs,
   and `private status` says when it is needed.
+- `staking` lists the validators, shows your stake and rewards, and prepares
+  staking, collecting, taking out and moving the money to your balance once it is
+  free. The full-screen wallet has the same steps under **Staking**.
 
 ### Changed
 

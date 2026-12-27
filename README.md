@@ -115,13 +115,31 @@ xian-wallet submit proposal.json --approval approval.json
   returned `next_offset` to keep scanning.
 - `call CONTRACT FUNCTION --args ARGS.json` simulates a read-only call, and
   `prepare-call` prepares a write. Fractional values use `{"__fixed__":"1.25"}`.
-- `dex`, `nft`, `message`, `x402`, `private` and `walletconnect` have their own
+- `staking`, `dex`, `nft`, `message`, `x402`, `private` and `walletconnect` have their own
   sections in the [wallet guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md).
 
 After an interruption, use `receipt TX_HASH` or submit the same proposal and
 approval again. The wallet signs a competing proposal with the same nonce only
 through an explicit owner replacement; keep the original hash until one of the two
 is finalized.
+
+### Staking
+
+```bash
+xian-wallet staking validators                  # who you can stake with
+xian-wallet staking show primary                # your stake, rewards and what is on its way out
+xian-wallet staking stake "$VALIDATOR" 100 --from primary --out step1.json
+xian-wallet staking collect "$VALIDATOR" --from primary --out collect.json
+xian-wallet staking take-out "$VALIDATOR" 50 --from primary --out out.json
+xian-wallet staking fetch 7 --from primary --out fetch.json
+```
+
+Each command prepares one proposal, which you approve and submit as above. Staking
+takes two: a permission for exactly this amount, then the stake. Run the same
+command again for the second. Money you take out is free after the days that the
+network sets, usually 14; `staking fetch` then moves it to your balance. The same
+steps are in `xian-wallet ui` under **Staking**. See the
+[staking workflow](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#staking).
 
 ### Private XIAN
 
