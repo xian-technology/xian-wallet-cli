@@ -27,7 +27,7 @@ from xian_py.x402 import (
 )
 from yarl import URL
 
-from .accounts_cli import PasswordFile, password_for
+from .accounts_cli import PasswordFile, password_for, require_record
 from .chain import current_authority, now
 from .chain_apps import owner_review
 from .domain import (
@@ -43,6 +43,7 @@ from .domain import (
 from .files import load_document, write_new, write_new_bytes
 from .hybrid_transitions import credential
 from .profiles import resolve_address
+from .vault import AccountBackup
 
 MAX_RESOURCE_BYTES = 16 * 1024 * 1024
 payments = typer.Typer(no_args_is_help=True, help="Approve and relay exact x402 GET payments.")
@@ -295,8 +296,11 @@ def sign_offer(
 def approve(
     ctx: typer.Context,
     offer_file: Path,
-    active_backup: Annotated[Path, typer.Option()],
     out: Annotated[Path, typer.Option()],
+    account: Annotated[str | None, typer.Option(help="Named account of this wallet.")] = None,
+    active_backup: Annotated[
+        Path | None, typer.Option(help="Owner-only encrypted active backup of the payer.")
+    ] = None,
     password_file: PasswordFile = None,
     yes: bool = False,
     again: Annotated[
@@ -304,6 +308,8 @@ def approve(
     ] = False,
 ) -> None:
     """Sign exactly one reviewed resource, amount and permit."""
+    if (account is None) == (active_backup is None):
+        raise WalletError("signer_required", "Choose either --account or --active-backup.")
     offer = load_document(offer_file, Offer)
     payment_url(offer.url)
     owner_review(
@@ -314,10 +320,17 @@ def approve(
         raise WalletError("network_mismatch", "The payment is for a different network.")
     authority = asyncio.run(current_authority(node, offer.network, offer.sender))
     if authority is None:
-        raise WalletError("missing_authority", "Payments require a registered account.")
+        raise WalletError("missing_authority", "This network can't check signed payments.")
+    require_record(authority)
     nonce = asyncio.run(payment_nonce(node, offer))
-    backup = credential(active_backup, password_for(ctx, password_file), "active", authority)
-    wallet = active_signer_for(offer, hybrid_sdk().HybridWallet(backup), authority)
+    password = password_for(ctx, password_file)
+    if account is None:
+        backup = credential(active_backup, password, "active", authority)
+        signer = hybrid_sdk().HybridWallet(backup)
+    else:
+        entry = ctx.obj.store.read("account", account, AccountBackup)
+        signer = entry.signer(password, offer.network.chain_id, offer.sender)
+    wallet = active_signer_for(offer, signer, authority)
     result = sign_offer(ctx.obj.store, offer, wallet, nonce, again=again)
     write_new(out, json.dumps(result.to_dict(), indent=2) + "\n")
     ctx.obj.emit(
@@ -341,8 +354,8 @@ def submit(
     if asyncio.run(node.identity()) != offer.network:
         raise WalletError("network_mismatch", "The payment is for a different network.")
     authority = asyncio.run(current_authority(node, offer.network, offer.sender))
-    if authority is None:
-        raise WalletError("missing_authority", "Payments require a registered account.")
+    if authority is None or authority.record is None:
+        raise WalletError("missing_authority", "The network does not have the payer's keys.")
     try:
         with approval_file.open("rb") as stream:
             approved = XianX402PaymentPayload.from_dict(json.loads(stream.read(16_385)))
