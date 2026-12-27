@@ -175,8 +175,12 @@ def _write(db, namespace: str, name: str, value: Document) -> None:
 def remember_strict(store: Store, chain_id: str) -> None:
     """Take note that a network is strict before any node says so."""
     with store.transaction(write=True) as db:
-        known = _read(db, "chain", chain_id, KnownChain) or KnownChain(strict=False)
-        _write(db, "chain", chain_id, _turned_strict(known) if not known.strict else known)
+        note_strict(db, chain_id)
+
+
+def note_strict(db, chain_id: str) -> None:
+    known = _read(db, "chain", chain_id, KnownChain) or KnownChain(strict=False)
+    _write(db, "chain", chain_id, _turned_strict(known) if not known.strict else known)
 
 
 def _turned_strict(known: KnownChain) -> KnownChain:
@@ -323,7 +327,7 @@ async def find_accounts(node, phrase: str) -> tuple[list[int], list]:
     return numbers, [olds[address] for address in found]
 
 
-def _free_name(taken: set[str], wanted: str) -> str:
+def free_name(taken: set[str], wanted: str) -> str:
     base, number = wanted[:40], 1
     name = base
     while name in taken:
@@ -344,11 +348,11 @@ def found_entries(entry, phrase, password, numbers, olds, existing) -> list[Acco
     new = []
     for number in sorted(numbers):
         if account_wallet("mnemonic", phrase, number).public_key not in have:
-            name = _free_name(taken, f"{base}-{number}")
+            name = free_name(taken, f"{base}-{number}")
             new.append(seal_account(name, "mnemonic", phrase, password, index=number))
     for old in others:
         if old.public_key not in have:
-            name = _free_name(taken, f"{base}-old")
+            name = free_name(taken, f"{base}-old")
             new.append(seal_account(name, "private_key", old.private_key, password))
     return new
 

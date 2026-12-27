@@ -48,9 +48,11 @@ class SealedKeys(Document):
     def aad(self) -> bytes:
         return keys_aad(self.chain_id, self.address)
 
+    def backup(self, password: str) -> dict:
+        return json.loads(unseal(password, self.salt, self.ciphertext, self.aad))
+
     def open(self, password: str):
-        backup = json.loads(unseal(password, self.salt, self.ciphertext, self.aad))
-        return hybrid_sdk().HybridWallet(backup)
+        return hybrid_sdk().HybridWallet(self.backup(password))
 
 
 class AccountBackup(Document):

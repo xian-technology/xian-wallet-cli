@@ -72,7 +72,7 @@ Each command follows `xian-wallet`:
 | `account upgrade [NAME] --out FOLDER` | protect an old address with new keys on a network that lists it; see [the guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#move-an-old-address-to-new-keys) |
 | `account add-keys NAME --active-backup FILE` | take new keys from a file into the vault |
 | `account watch NAME ADDRESS` | follow a public address |
-| `account restore-backup FILE` | verify and restore an encrypted backup |
+| `account restore-backup FILE` | verify and restore an encrypted backup, also the file of the browser or mobile wallet with all its accounts |
 | `account export-recovery NAME --out FILE` | write the mnemonic to an owner-only file for offline storage |
 | `account list` | show the addresses of your accounts on the selected network |
 | `account rename OLD NEW` | change the local name; grants go with it |

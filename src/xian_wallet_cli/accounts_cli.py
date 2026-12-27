@@ -21,11 +21,14 @@ from .addresses import (
 from .domain import AccountAuthority, WalletError, hybrid_sdk
 from .files import load_document, write_new
 from .permissions import replace_account
-from .presentation import address_qr
+from .presentation import address_qr, visible
 from .vault import Account, AccountBackup, new_mnemonic, seal_account, secret_file
 
 accounts = typer.Typer(no_args_is_help=True, help="Create, restore, back up or watch accounts.")
 PasswordFile = Annotated[Path | None, typer.Option(help="Owner-only password file for the signer.")]
+BackupPasswordFile = Annotated[
+    Path | None, typer.Option(help="Password of the backup file, if it is another one.")
+]
 Index = Annotated[int, typer.Option(min=0, max=2**32 - 1)]
 
 
@@ -264,6 +267,24 @@ def backup(
     ctx.obj.emit({"account": name, "backup_file": str(out)})
 
 
+def two_passwords(ctx, password_file, backup_password_file, *, new_file: bool) -> tuple[str, str]:
+    """The passwords of the vault and of a file. In headless mode one may stand for both."""
+    password = password_for(ctx, password_file, confirm=not new_file)
+    if backup_password_file is None and password_file is not None:
+        other = password
+    else:
+        other = password_for(ctx, backup_password_file, confirm=new_file, wallet="Backup file")
+    ctx.obj.note("This can take a few seconds for each account.")
+    return password, other
+
+
+def emit_notes(ctx, data: dict, notes: list[str]) -> None:
+    """The notes as lines of their own for a person."""
+    ctx.obj.emit({**data, "notes": notes} if ctx.obj.as_json else data)
+    for note in notes:
+        ctx.obj.note(visible(note))
+
+
 @accounts.command()
 def restore_backup(
     ctx: typer.Context,
@@ -272,16 +293,44 @@ def restore_backup(
     private_out: Annotated[
         Path | None, typer.Option(help="Restore a private XIAN backup to this new file.")
     ] = None,
+    backup_password_file: BackupPasswordFile = None,
 ) -> None:
-    """Restore a signing account or an encrypted private XIAN wallet."""
+    """Restore an account, the accounts of a file of any Xian wallet, or private XIAN."""
     if private_out is not None:
         from .shielded import restore as private_restore
 
         return private_restore(ctx, backup_file, private_out, password_file)
+    from .wallet_file import is_wallet_file, read_backup_text
+
+    text = read_backup_text(backup_file)
+    if is_wallet_file(text):
+        return restore_wallet(ctx, text, password_file, backup_password_file)
     entry = load_document(backup_file, AccountBackup)
     if entry.account.kind != "watch":
-        entry.check_password(password_for(ctx, password_file))
+        entry.check_password(password_for(ctx, backup_password_file or password_file))
     save_account(ctx, entry)
+
+
+def restore_wallet(ctx, text: str, password_file, backup_password_file) -> None:
+    from .wallet_file import open_wallet_file
+    from .wallet_import import apply_import, plan_import
+
+    password, other = two_passwords(ctx, password_file, backup_password_file, new_file=False)
+    store, node = ctx.obj.store, ctx.obj.node()
+    plan = plan_import(store, node, open_wallet_file(text, other), password)
+    apply_import(store, plan)
+    here = asyncio.run(look(store, node, plan.new))
+    emit_notes(
+        ctx,
+        {
+            "accounts": [here.row(entry) for entry in plan.new],
+            "already_here": plan.here,
+            "new_keys": [new.account.name for _old, new in plan.renewed],
+            "networks": [profile.name for profile in plan.networks],
+            "tokens": [token.name for token in plan.tokens],
+        },
+        plan.notes,
+    )
 
 
 @accounts.command()

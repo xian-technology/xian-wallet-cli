@@ -25,6 +25,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - `staking` lists the validators, shows your stake and rewards, and prepares
   staking, collecting, taking out and moving the money to your balance once it is
   free. The full-screen wallet has the same steps under **Staking**.
+- `account restore-backup` opens the encrypted backup file of the browser and mobile
+  wallets with all accounts, also those with changed keys.
 - `--to @alice` pays the account with that registered name. The proposal holds its full
   address, and reviews show the name the recipient has chosen for itself.
 - `names` finds, lists, registers and renews names and chooses the one an account is
