@@ -1,14 +1,16 @@
-"""Native creation, rotation and recovery. Key material stays on the offline signer."""
+"""Key rotation and recovery. Key material stays on the offline signer."""
 
 import json
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field
+from xian_py.exception import AccountError
 from xian_py.transaction import canonical_json, prepare_transaction
 
 from .domain import AccountAuthority, Address, Document, UInt, WalletError, hybrid_sdk
 from .files import read_private_text, write_new
+from .vault import AccountBackup, new_account
 
 
 def credential(path: Path, password: str, role: str, authority: AccountAuthority, *, master=False):
@@ -38,6 +40,18 @@ def credential(path: Path, password: str, role: str, authority: AccountAuthority
     return backup
 
 
+def phrase_recovery(entry: AccountBackup, password: str, authority: AccountAuthority) -> dict:
+    """The recovery keys of an account that still has the keys of its phrase."""
+    from xian_py.account_master import account_backup_from_master
+
+    if entry.account.new_address != authority.sender or entry.account.kind != "mnemonic":
+        raise WalletError("wrong_signer", "The account does not match the authority.")
+    keys = new_account(entry.secret_text(password), entry.account.index)
+    if keys.public_record != authority.record:
+        raise WalletError("keys_replaced", str(AccountError("keys_replaced")))
+    return account_backup_from_master(keys.master(authority.network.chain_id), "recovery")
+
+
 def publish_draft(draft, password, folder, *, operation, nonce, chi, authority=None):
     sdk = hybrid_sdk()
     if len(password) < 12:
@@ -61,8 +75,7 @@ def publish_draft(draft, password, folder, *, operation, nonce, chi, authority=N
         "kwargs": {"record": draft.active["record"]},
     }
     signed = draft.sign(payload, authority)
-    filename = "registration.json" if operation == "create" else "transition.json"
-    write_new(folder / filename, canonical_json(signed))
+    write_new(folder / "transition.json", canonical_json(signed))
     return {
         "address": sender,
         "tx_hash": prepare_transaction(signed).tx_hash,
@@ -72,7 +85,7 @@ def publish_draft(draft, password, folder, *, operation, nonce, chi, authority=N
 
 class TransitionPayload(Document):
     contract: Literal["_accounts"]
-    function: Literal["create", "rotate", "recover"]
+    function: Literal["rotate", "recover"]
     sender: Address
     nonce: UInt
     chain_id: str
@@ -80,21 +93,7 @@ class TransitionPayload(Document):
     kwargs: dict
 
 
-def check_next_record(payload, record, scheme, creation):
-    sdk = hybrid_sdk()
-    if creation:
-        if (payload.function, scheme, payload.nonce, record.epoch) != (
-            "create",
-            sdk.CREATE_SCHEME,
-            0,
-            0,
-        ) or sdk.account_address(record) != payload.sender:
-            raise ValueError("invalid native registration")
-    elif payload.function == "create" or scheme != sdk.SCHEME or record.epoch == 0:
-        raise ValueError("invalid key change")
-
-
-def read_transition(path: Path, address: str, *, creation: bool):
+def read_transition(path: Path, address: str):
     sdk = hybrid_sdk()
     with path.open("rb") as stream:
         raw = stream.read(65_537)
@@ -104,20 +103,19 @@ def read_transition(path: Path, address: str, *, creation: bool):
         document = sdk.exact_dict(json.loads(raw), {"metadata", "payload"})
         payload = TransitionPayload.model_validate(document["payload"])
         metadata = sdk.exact_dict(document["metadata"], {"tx_format", "auth"})
-        fields = {"scheme", "signature", "recovery_proof"}
-        if not creation:
-            fields.add("active_proof")
+        fields = {"scheme", "signature", "active_proof", "recovery_proof"}
         auth = sdk.exact_dict(metadata["auth"], fields)
         record = sdk.AccountRecord.from_dict(sdk.exact_dict(payload.kwargs, {"record"})["record"])
         if metadata["tx_format"] != sdk.TX_FORMAT or payload.sender != address:
             raise ValueError("invalid transition format or sender")
-        check_next_record(payload, record, auth["scheme"], creation)
+        if auth["scheme"] != sdk.SCHEME or record.epoch == 0:
+            raise ValueError("invalid key change")
         message = canonical_json(document["payload"]).encode()
         check_proof(
             record.active,
             record.epoch,
             message,
-            auth["signature" if creation else "active_proof"],
+            auth["active_proof"],
             "new_active",
         )
         check_proof(record.recovery, record.epoch, message, auth["recovery_proof"], "new_recovery")
@@ -135,40 +133,35 @@ def check_proof(keys, epoch, message, proof, role):
         raise ValueError("invalid account transition signature")
 
 
-async def relay_transition(node, path: Path, address: str, wait: float, *, creation: bool):
+async def relay_transition(node, path: Path, address: str, wait: float):
     from .chain import current_authority, submit_prepared
 
-    document = read_transition(path, address, creation=creation)
+    document = read_transition(path, address)
     payload = document["payload"]
     network = await node.identity()
     if network.chain_id != payload["chain_id"]:
         raise WalletError("network_mismatch", "The signed transition belongs to another chain.")
     transaction = prepare_transaction(document)
-    if not creation:
-        # A successful rotation itself changes the record needed to verify the old proof.
-        receipt = await node.lookup(transaction.tx_hash)
-        if receipt is not None:
-            return receipt
-        authority = await current_authority(node, network, address)
-        if authority is None:
-            raise WalletError(
-                "missing_authority", "This account is not registered for key changes."
-            )
-        current = hybrid_sdk().AccountRecord.from_dict(authority.record)
-        if current.epoch + 1 != payload["kwargs"]["record"]["epoch"]:
-            raise WalletError(
-                "stale_authority", "The key change does not follow the current epoch."
-            )
-        try:
-            check_proof(
-                current.recovery,
-                current.epoch,
-                canonical_json(payload).encode(),
-                document["metadata"]["auth"]["signature"],
-                "authority",
-            )
-        except ValueError as exc:
-            raise WalletError(
-                "invalid_transition", "The current recovery authority did not sign this key change."
-            ) from exc
+    # A successful rotation itself changes the record needed to verify the old proof.
+    receipt = await node.lookup(transaction.tx_hash)
+    if receipt is not None:
+        return receipt
+    authority = await current_authority(node, network, address)
+    if authority is None or authority.record is None:
+        raise WalletError("missing_authority", "The network does not have keys of this account.")
+    current = hybrid_sdk().AccountRecord.from_dict(authority.record)
+    if current.epoch + 1 != payload["kwargs"]["record"]["epoch"]:
+        raise WalletError("stale_authority", "The key change does not follow the current epoch.")
+    try:
+        check_proof(
+            current.recovery,
+            current.epoch,
+            canonical_json(payload).encode(),
+            document["metadata"]["auth"]["signature"],
+            "authority",
+        )
+    except ValueError as exc:
+        raise WalletError(
+            "invalid_transition", "The current recovery authority did not sign this key change."
+        ) from exc
     return await submit_prepared(node, transaction, wait)

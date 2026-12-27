@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from conftest import OldNetwork
 from textual.widgets import OptionList, Static
 from typer.testing import CliRunner
 from xian_py.exception import XianException
@@ -31,7 +32,7 @@ def chain_time(delta):
     return str((datetime.now(UTC) + delta).replace(tzinfo=None, second=30))
 
 
-class Node:
+class Node(OldNetwork):
     def __init__(self):
         self.client = self
         self.owners = {"bob": BOB, "bobby": BOB, "mine": ME, "older": ME, "shop": "con_shop"}
@@ -79,6 +80,8 @@ class Node:
         return await self.get_state(contract, variable, *keys)
 
     async def get_state(self, contract, variable, *keys):
+        if contract == "_accounts":
+            return None
         if contract == REGISTRY:
             return self.terms.get(variable) if self.known else None
         if (contract, variable) == ("currency", "approvals"):
@@ -388,14 +391,10 @@ def test_the_full_screen_wallet_shows_the_primary_name(wallet, monkeypatch):
     async def nothing(*_args):
         return "0"
 
-    async def checked(*_args):
-        return None
-
     async def balance(_address):
         return "5"
 
     monkeypatch.setattr("xian_wallet_cli.dashboard.read_free_stake", nothing)
-    monkeypatch.setattr("xian_wallet_cli.dashboard.check_receive_address", checked)
     wallet.node.balance = balance
 
     async def shown():

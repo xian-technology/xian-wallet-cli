@@ -5,6 +5,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from conftest import OldNetwork
 from textual.widgets import OptionList, Static
 from typer.testing import CliRunner
 from xian_py.exception import XianException
@@ -52,7 +53,7 @@ def plan(function="pay", contract="dao", proposal_id=7, created_at=None, **field
     )
 
 
-class Node:
+class Node(OldNetwork):
     def __init__(self, record=WAITING, network=NETWORK):
         self.record, self.network, self.asked = record, network, []
 
@@ -60,6 +61,8 @@ class Node:
         return self.network
 
     async def state(self, contract, variable, *keys):
+        if contract == "_accounts":
+            return None
         self.asked.append((contract, variable, *keys))
         if isinstance(self.record, Exception):
             raise self.record
@@ -301,7 +304,7 @@ def test_the_telegram_bridge_of_the_signer_shows_the_payout(wallet):
     item = enqueue(wallet.store, plan())
 
     async def verify():
-        application = agent_cli.agent_app(wallet.store, "t" * 32, PASSWORD)
+        application = agent_cli.agent_app(wallet.store, "t" * 32, PASSWORD, lambda: wallet.node)
         agent_cli.attach_telegram(
             application, wallet.store, Bot(), "me", PASSWORD, lambda: wallet.node
         )

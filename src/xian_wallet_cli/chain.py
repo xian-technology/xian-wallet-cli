@@ -8,7 +8,13 @@ from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
-from xian_py.exception import TransportError, TxNotFoundError, TxTimeoutError, XianException
+from xian_py.exception import (
+    AccountError,
+    TransportError,
+    TxNotFoundError,
+    TxTimeoutError,
+    XianException,
+)
 from xian_py.models import TransactionReceipt
 from xian_py.transaction import (
     PreparedTransaction,
@@ -24,6 +30,7 @@ from xian_py.xian_async import XianAsync
 from xian_runtime_types.encoding import decode_wire_numbers
 
 from .domain import (
+    OPENING,
     AccountAuthority,
     Address,
     Approval,
@@ -385,11 +392,31 @@ async def current_authority(rpc: TransferNetwork, network: Network, sender: str)
             "unknown_policy", "The node returned an unsupported account policy."
         ) from exc
     record = await rpc.state("_accounts", "records", sender)
-    if record is None:
-        if version == 1:
-            return None
-        raise WalletError("missing_authority", "This address has no registered hybrid authority.")
+    if record is None and version == 1:
+        return None
     return AccountAuthority(network=network, sender=sender, policy=policy, record=record)
+
+
+async def signing_state(node_factory, plan: Proposal, trusted=None) -> dict:
+    """What a signer has to know from the network: its fee limit, and the keys of the sender.
+
+    Without an answer about the keys, an account signs as for its first transaction. A wrong
+    answer can only make the network refuse the transaction: the keys come from the vault."""
+    fee_limit = await signing_fee_limit(node_factory, plan)
+    if trusted is not None:
+        return {"fee_limit": fee_limit, "authority": trusted}
+    node = node_factory()
+    try:
+        same = await node.identity() == plan.network
+    except WalletError, XianException, OSError:
+        same = False
+    authority = None
+    if same:
+        try:
+            authority = await current_authority(node, plan.network, plan.sender)
+        except XianException, OSError:
+            pass
+    return {"fee_limit": fee_limit, "authority": authority}
 
 
 async def submit_transfer(
@@ -406,6 +433,8 @@ async def submit_transfer(
             "network_mismatch", "The RPC is on a different network than the proposal."
         )
     authority = await current_authority(rpc, plan.network, plan.sender)
+    if approval.version == OPENING and (authority is None or authority.policy["version"] != 2):
+        raise WalletError("not_here", str(AccountError("not_here")))
     transaction = verify_approval(plan, approval, authority=authority)
     if on_verified is not None:
         on_verified(plan, approval, authority)

@@ -1,10 +1,12 @@
 """Named network, recipient and watched-asset profiles."""
 
+import asyncio
 from typing import Annotated, Literal
 
 import typer
 from pydantic import TypeAdapter
 
+from .addresses import address_here, remember_strict
 from .chain import Rpc, rpc_url
 from .domain import Address, Contract, Document, Network, WalletError
 from .registry import named_account, xian_name
@@ -44,8 +46,6 @@ def resolve_address(
             "--to INVOICE_FILE.",
         )
     if value.startswith("@"):
-        import asyncio
-
         address = asyncio.run(named_account(ctx.obj.node(), value[1:]))
         ctx.obj.note(f"{value[1:].strip().lower()} stands for {address}.")
         return address
@@ -53,7 +53,16 @@ def resolve_address(
         return TypeAdapter(Address).validate_python(value.lower())
     if source == "contact":
         return find_contact(ctx.obj.store, value).address
-    return ctx.obj.store.read("account", value, AccountBackup).account.address
+    entry = ctx.obj.store.read("account", value, AccountBackup)
+    if entry.account.kind == "watch":
+        return entry.account.address
+    return asyncio.run(address_here(ctx.obj.store, ctx.obj.node(), entry))
+
+
+def own_addresses(ctx: typer.Context, value: str) -> set[str]:
+    """All addresses of an account by name, or just the given one."""
+    names = {entry.account.name: entry for entry in ctx.obj.store.entries("account", AccountBackup)}
+    return names[value].addresses if value in names else {resolve_address(ctx, value)}
 
 
 def find_contact(store, name: str) -> Contact:
@@ -75,11 +84,19 @@ def add(
     url: str,
     chain_id: Annotated[str, typer.Option()],
     first_block_hash: Annotated[str, typer.Option()],
+    strict_accounts: Annotated[
+        bool,
+        typer.Option(
+            "--strict-accounts", help="This network requires new accounts, whatever a node says."
+        ),
+    ] = False,
 ) -> None:
     """Pin an RPC URL to the expected chain and first-block hash."""
     identity = Network(chain_id=chain_id, first_block_hash=first_block_hash.upper())
     profile = NetworkProfile(name=name, url=rpc_url(url, allow_https=True), network=identity)
     ctx.obj.store.add("network", name, profile)
+    if strict_accounts:
+        remember_strict(ctx.obj.store, chain_id)
     ctx.obj.emit(profile.model_dump())
 
 
@@ -131,8 +148,6 @@ def use(ctx: typer.Context, name: str) -> None:
 @networks.command()
 def check(ctx: typer.Context) -> None:
     """Verify the selected RPC identity."""
-    import asyncio
-
     ctx.obj.emit(asyncio.run(ctx.obj.node().identity()).model_dump())
 
 
@@ -178,8 +193,6 @@ def remove_contact(ctx: typer.Context, name: str) -> None:
 
 @tokens.command("watch")
 def watch_token(ctx: typer.Context, name: str, contract: str) -> None:
-    import asyncio
-
     network = asyncio.run(ctx.obj.node().identity())
     token = Token(name=name, contract=contract, network=network)
     key = token_key(network, name)
@@ -194,8 +207,6 @@ def list_tokens(ctx: typer.Context) -> None:
 
 @tokens.command("forget")
 def forget_token(ctx: typer.Context, name: str) -> None:
-    import asyncio
-
     network = asyncio.run(ctx.obj.node().identity())
     ctx.obj.store.remove("token", token_key(network, name))
     ctx.obj.emit({"removed": name})

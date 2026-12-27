@@ -7,8 +7,17 @@ from typing import Annotated, Literal
 
 import typer
 from rich.console import Console
+from xian_py.exception import AccountError, XianException
 
-from .activity import check_receive_address, remember_authority
+from .activity import remember_authority
+from .addresses import (
+    find_accounts,
+    found_entries,
+    look,
+    mark_searched,
+    remember_made_here,
+    same_phrase,
+)
 from .domain import AccountAuthority, WalletError, hybrid_sdk
 from .files import load_document, write_new
 from .permissions import replace_account
@@ -32,16 +41,28 @@ def password_for(
     )
 
 
-def save_account(ctx: typer.Context, backup: AccountBackup) -> None:
+def add_account(ctx: typer.Context, backup: AccountBackup) -> None:
     ctx.obj.store.add("account", backup.account.name, backup)
-    ctx.obj.emit(backup.account.model_dump())
+
+
+def show_row(ctx: typer.Context, entry: AccountBackup, **extra) -> None:
+    here = asyncio.run(look(ctx.obj.store, ctx.obj.node(), [entry]))
+    ctx.obj.emit({**here.row(entry), **extra})
+
+
+def save_account(ctx: typer.Context, backup: AccountBackup) -> None:
+    add_account(ctx, backup)
+    show_row(ctx, backup)
 
 
 @accounts.command()
 def create(ctx: typer.Context, name: str, password_file: PasswordFile = None) -> None:
-    """Create an encrypted mnemonic account."""
+    """Create an account with a new recovery phrase. It is free and ready at once."""
     password = password_for(ctx, password_file, confirm=True)
-    save_account(ctx, seal_account(name, "mnemonic", new_mnemonic(), password, index=0))
+    entry = seal_account(name, "mnemonic", new_mnemonic(), password, index=0)
+    add_account(ctx, entry)
+    remember_made_here(ctx.obj.store, entry.account.address)
+    show_row(ctx, entry)
 
 
 @accounts.command()
@@ -52,12 +73,55 @@ def restore(
     password_file: PasswordFile = None,
     index: Index = 0,
 ) -> None:
-    """Restore the same indexed address as the browser and mobile wallets."""
+    """Restore an account with the address of the browser and mobile wallets."""
     password = password_for(ctx, password_file, confirm=True)
-    phrase = secret_file(mnemonic_file, "recovery phrase")
-    save_account(
-        ctx, seal_account(name, "mnemonic", " ".join(phrase.split()), password, index=index)
-    )
+    phrase = " ".join(secret_file(mnemonic_file, "recovery phrase").split())
+    entry = seal_account(name, "mnemonic", phrase, password, index=index)
+    add_account(ctx, entry)
+    try:
+        found = search_phrase(ctx, entry, phrase, password)
+    except WalletError, XianException, OSError:
+        found = []  # The note of the account says how to search later.
+    show_row(ctx, entry, **({"found": found} if found else {}))
+
+
+def search_phrase(ctx, entry: AccountBackup, phrase: str, password: str) -> list[str]:
+    """Add the other accounts of a phrase that a strict network knows. Returns their names."""
+    store, node = ctx.obj.store, ctx.obj.node()
+    here = asyncio.run(look(store, node, [entry]))
+    if here.chain is None or not here.chain.strict or here.odd:
+        return []
+    numbers, olds = asyncio.run(find_accounts(node, phrase))
+    existing = store.entries("account", AccountBackup)
+    new = found_entries(entry, phrase, password, numbers, olds, existing)
+    for item in new:
+        store.add("account", item.account.name, item)
+    searched = [item.account.address for item in (entry, *new)]
+    asyncio.run(look(store, node, new))
+    mark_searched(store, here.chain_id, searched)
+    return [item.account.name for item in new]
+
+
+@accounts.command()
+def search(ctx: typer.Context, name: str, password_file: PasswordFile = None) -> None:
+    """Find the other addresses of a recovery phrase on a network with strict accounts."""
+    entry = ctx.obj.store.read("account", name, AccountBackup)
+    require_phrase(entry)
+    password = password_for(ctx, password_file)
+    phrase = entry.secret_text(password)
+    asyncio.run(ctx.obj.node().identity())
+    if entry.account.new_address is None:
+        # An older version of the wallet made this entry.
+        index = entry.account.index
+        renewed = seal_account(name, "mnemonic", phrase, password, index=index, keys=entry.keys)
+        replace_account(ctx.obj.store, entry, renewed)
+        entry = renewed
+    show_row(ctx, entry, found=search_phrase(ctx, entry, phrase, password))
+
+
+def require_phrase(entry: AccountBackup) -> None:
+    if entry.account.kind != "mnemonic":
+        raise WalletError("mnemonic_required", "Choose an account backed by a recovery phrase.")
 
 
 @accounts.command("import-key")
@@ -85,12 +149,12 @@ def derive(
 ) -> None:
     """Add another account from the same recovery phrase."""
     original = ctx.obj.store.read("account", source, AccountBackup)
-    if original.account.kind != "mnemonic":
-        raise WalletError("mnemonic_required", "Choose an account backed by a recovery phrase.")
+    require_phrase(original)
     password = password_for(ctx, password_file)
-    save_account(
-        ctx, seal_account(name, "mnemonic", original.secret_text(password), password, index=index)
-    )
+    entry = seal_account(name, "mnemonic", original.secret_text(password), password, index=index)
+    add_account(ctx, entry)
+    same_phrase(ctx.obj.store, original.account.address, entry.account.address)
+    show_row(ctx, entry)
 
 
 @accounts.command()
@@ -104,8 +168,9 @@ def watch(ctx: typer.Context, name: str, address: str) -> None:
 @accounts.command("list")
 def list_accounts(ctx: typer.Context) -> None:
     """List local account names and public addresses."""
-    rows = ctx.obj.store.entries("account", AccountBackup)
-    ctx.obj.emit({"accounts": [entry.account.model_dump() for entry in rows]})
+    entries = ctx.obj.store.entries("account", AccountBackup)
+    here = asyncio.run(look(ctx.obj.store, ctx.obj.node(), entries))
+    ctx.obj.emit({"accounts": [here.row(entry) for entry in entries]})
 
 
 @accounts.command()
@@ -115,15 +180,17 @@ def rename(
     """Give an account another name on this device. Its grants go with it."""
     entry = ctx.obj.store.read("account", name, AccountBackup)
     account = Account.model_validate({**entry.account.model_dump(), "name": new_name})
-    if account.kind == "watch":
-        renamed = AccountBackup(account=account)
+    if account.kind in ("watch", "keys"):
+        renamed = AccountBackup(account=account, keys=entry.keys)
     else:
         # The name is sealed together with the secret, so the account is sealed again.
         password = password_for(ctx, password_file)
         secret = entry.secret_text(password)
-        renamed = seal_account(new_name, account.kind, secret, password, index=account.index)
+        renamed = seal_account(
+            new_name, account.kind, secret, password, index=account.index, keys=entry.keys
+        )
     replace_account(ctx.obj.store, entry, renamed)
-    ctx.obj.emit(renamed.account.model_dump())
+    show_row(ctx, renamed)
 
 
 @accounts.command()
@@ -144,12 +211,12 @@ def remove(
     """Remove an account and its grants from this device, after testing its backup."""
     entry = ctx.obj.store.read("account", name, AccountBackup)
     if entry.account.kind != "watch":
-        require_copy(ctx, entry.account, backup, password_file, without_backup)
+        require_copy(ctx, entry, backup, password_file, without_backup)
     replace_account(ctx.obj.store, entry, None)
-    ctx.obj.emit({"removed": name, "address": entry.account.address})
+    ctx.obj.emit({"removed": name})
 
 
-def require_copy(ctx, account: Account, backup, password_file, without_backup) -> None:
+def require_copy(ctx, entry: AccountBackup, backup, password_file, without_backup) -> None:
     if (backup is None) == (without_backup is None):
         if backup is not None:
             raise WalletError("invalid_options", "Choose either --backup or --without-backup.")
@@ -160,13 +227,18 @@ def require_copy(ctx, account: Account, backup, password_file, without_backup) -
             "--without-backup and its full address.",
         )
     if backup is None:
-        if without_backup != account.address:
+        if without_backup not in entry.addresses:
             raise WalletError("wrong_address", "This is not the full address of the account.")
         return
     copy = load_document(backup, AccountBackup)
-    if copy.account.address != account.address:
+    if copy.account.address != entry.account.address:
         raise WalletError("wrong_backup", "This is the backup of another account.")
-    copy.unlock(password_for(ctx, password_file, wallet="Backup"))
+    for keys in entry.keys or ():
+        if copy.keys_for(keys.chain_id, keys.address) is None:
+            raise WalletError(
+                "wrong_backup", "This backup is older than the new keys of the account."
+            )
+    copy.check_password(password_for(ctx, password_file, wallet="Backup"))
 
 
 @accounts.command()
@@ -208,7 +280,7 @@ def restore_backup(
         return private_restore(ctx, backup_file, private_out, password_file)
     entry = load_document(backup_file, AccountBackup)
     if entry.account.kind != "watch":
-        entry.unlock(password_for(ctx, password_file))
+        entry.check_password(password_for(ctx, password_file))
     save_account(ctx, entry)
 
 
@@ -221,8 +293,7 @@ def export_recovery(
 ) -> None:
     """Write the mnemonic to an owner-only file for offline recovery."""
     entry = ctx.obj.store.read("account", name, AccountBackup)
-    if entry.account.kind != "mnemonic":
-        raise WalletError("mnemonic_required", "Choose an account backed by a recovery phrase.")
+    require_phrase(entry)
     write_new(out, entry.secret_text(password_for(ctx, password_file)) + "\n")
     ctx.obj.emit({"account": name, "recovery_file": str(out)})
 
@@ -257,44 +328,22 @@ def receive(
 
 def receive_public(ctx: typer.Context, name: str, qr: bool) -> None:
     entry = ctx.obj.store.read("account", name, AccountBackup)
-    asyncio.run(check_receive_address(ctx.obj.store, ctx.obj.node(), entry.account.address))
-    ctx.obj.emit(entry.account.model_dump())
+    here = asyncio.run(look(ctx.obj.store, ctx.obj.node(), [entry]))
+    row = here.row(entry)
+    if row["address"] is None:
+        raise here.missing(entry)
+    ctx.obj.emit(row)
     if qr and not ctx.obj.as_json:
-        Console().print(address_qr(entry.account.address), markup=False, highlight=False)
-
-
-@accounts.command("create-hybrid")
-def create_hybrid(
-    ctx: typer.Context,
-    chain_id: Annotated[str, typer.Option(help="Exact chain ID for the new account.")],
-    transition_chi: Annotated[int, typer.Option(min=1, max=2**53 - 1)],
-    out: Annotated[
-        Path, typer.Option(help="New owner-only directory for custody and registration.")
-    ],
-    password_file: PasswordFile = None,
-) -> None:
-    """Prepare a native hybrid account and its exact signed registration offline."""
-    hybrid_sdk()
-    from xian_py.account_master import MasterAccountTransitionDraft
-
-    from .hybrid_transitions import publish_draft
-
-    password = password_for(ctx, password_file, confirm=True)
-    draft = MasterAccountTransitionDraft.create(chain_id)
-    ctx.obj.emit(
-        publish_draft(draft, password, out, operation="create", nonce=0, chi=transition_chi)
-    )
+        Console().print(address_qr(row["address"]), markup=False, highlight=False)
 
 
 @accounts.command("export-authority")
 def export_authority(ctx: typer.Context, sender: str, out: Annotated[Path, typer.Option()]) -> None:
     """Export the committed authority from your verifying RPC for offline approval."""
-    from pydantic import TypeAdapter
-
     from .chain import current_authority
-    from .domain import Address
+    from .profiles import resolve_address
 
-    sender = TypeAdapter(Address).validate_python(sender)
+    sender = resolve_address(ctx, sender)
 
     async def selected_record():
         node = ctx.obj.node()
@@ -302,29 +351,29 @@ def export_authority(ctx: typer.Context, sender: str, out: Annotated[Path, typer
 
     authority = asyncio.run(selected_record())
     if authority is None:
-        raise WalletError("missing_authority", "The sender is not registered for hybrid spending.")
+        raise WalletError("missing_authority", "This network does not have keys of the sender.")
+    require_record(authority)
     remember_current(ctx, authority)
     write_new(out, authority.model_dump_json() + "\n")
     ctx.obj.emit({"address": sender, "authority_file": str(out)})
 
 
-@accounts.command("submit-transition", help="Verify and relay a signed key rotation or recovery.")
-@accounts.command("register", help="Verify and relay a signed native account creation.")
+def require_record(authority: AccountAuthority) -> None:
+    if authority.record is None:
+        raise WalletError("first_transaction_needed", str(AccountError("first_transaction_needed")))
+
+
+@accounts.command("submit-transition")
 def submit_account_operation(
     ctx: typer.Context,
     signed_file: Path,
     address: Annotated[str, typer.Option()],
     wait: Annotated[float, typer.Option(min=0.1, max=120)] = 12,
 ) -> None:
+    """Verify and relay a signed key rotation or recovery."""
     from .hybrid_transitions import relay_transition
 
-    ctx.obj.finality(
-        asyncio.run(
-            relay_transition(
-                ctx.obj.node(), signed_file, address, wait, creation=ctx.info_name == "register"
-            )
-        )
-    )
+    ctx.obj.finality(asyncio.run(relay_transition(ctx.obj.node(), signed_file, address, wait)))
 
 
 def remember_current(ctx, trusted: AccountAuthority) -> None:
@@ -346,6 +395,7 @@ def restore_active(
     sdk = hybrid_sdk()
     password = password_for(ctx, password_file)
     current = load_document(authority, AccountAuthority)
+    require_record(current)
     backup = credential(master, password, "active", current, master=True)
     remember_current(ctx, current)
     wallet = sdk.HybridWallet(backup).with_committed_policy(current.policy, current.record)
@@ -362,21 +412,33 @@ def restore_active(
 def change_keys(
     ctx: typer.Context,
     operation: Literal["rotate", "recover"],
-    credential_file: Annotated[Path, typer.Option("--credential")],
     authority: Annotated[Path, typer.Option()],
     nonce: Annotated[int, typer.Option(min=0, max=2**53 - 1)],
     out: Annotated[Path, typer.Option()],
+    credential_file: Annotated[
+        Path | None, typer.Option("--credential", help="Current master or recovery backup.")
+    ] = None,
+    account: Annotated[
+        str | None, typer.Option(help="Account whose recovery phrase made the current keys.")
+    ] = None,
     password_file: PasswordFile = None,
 ):
     """Save the next encrypted master, then authorize the key change with current recovery keys."""
     hybrid_sdk()
     from xian_py.account_master import MasterAccountTransitionDraft
 
-    from .hybrid_transitions import credential, publish_draft
+    from .hybrid_transitions import credential, phrase_recovery, publish_draft
 
+    if (account is None) == (credential_file is None):
+        raise WalletError("invalid_options", "Choose either --credential or --account.")
     password = password_for(ctx, password_file)
     current = load_document(authority, AccountAuthority)
-    old = credential(credential_file, password, "recovery", current)
+    require_record(current)
+    if account is None:
+        old = credential(credential_file, password, "recovery", current)
+    else:
+        entry = ctx.obj.store.read("account", account, AccountBackup)
+        old = phrase_recovery(entry, password, current)
     remember_current(ctx, current)
     draft = MasterAccountTransitionDraft(
         current.network.chain_id,

@@ -15,7 +15,8 @@ from pydantic import ValidationError
 
 from .accounts_cli import PasswordFile, password_for
 from .activity import Journal
-from .chain import now, signing_fee_limit
+from .addresses import address_here
+from .chain import now, signing_state
 from .domain import (
     MAX_PROPOSAL_FILE,
     Approval,
@@ -40,8 +41,19 @@ Credential = Annotated[Path, typer.Option(help="Owner-only bearer credential fil
 SocketPath = Annotated[Path, typer.Option("--socket", help="Wallet signer Unix socket.")]
 
 
-def unlock_account(store, name: str, password: str):
-    return store.read("account", name, AccountBackup).unlock(password)
+def signer_of(store, name: str, password: str, plan):
+    entry = store.read("account", name, AccountBackup)
+    return entry.signer(password, plan.network.chain_id, plan.sender)
+
+
+def signed_decision(store, node_factory, plan, entry: AccountBackup, password: str) -> Request:
+    """Sign a proposal of the inbox that the owner has approved."""
+    wallet = entry.signer(password, plan.network.chain_id, plan.sender)
+    state = asyncio.run(signing_state(node_factory, plan))
+    result = decide(store, plan.proposal_id, wallet, **state)
+    if result.approval:
+        Journal(store).record(result.proposal, result.approval, state["authority"])
+    return result
 
 
 def request_data(request: Request) -> dict:
@@ -83,18 +95,9 @@ def review_inbox(
         item.proposal, facts=facts_now(output.node, item.proposal), allow_sign=True
     ).run():
         raise WalletError("approval_cancelled", "Review closed. The request remains pending.")
-    result = decide(
-        output.store,
-        proposal_id.upper(),
-        unlock_account(
-            output.store,
-            account,
-            password_for(ctx, password_file),
-        ),
-        fee_limit=asyncio.run(signing_fee_limit(output.node, item.proposal)),
-    )
-    if result.approval:
-        Journal(output.store).record(result.proposal, result.approval)
+    entry = output.store.read("account", account, AccountBackup)
+    password = password_for(ctx, password_file)
+    result = signed_decision(output.store, output.node, item.proposal, entry, password)
     output.emit(request_data(result))
 
 
@@ -125,12 +128,12 @@ def create(
     sender = backup.account
     if sender.kind == "watch":
         raise WalletError("watch_only", "A watch-only account has no signing key.")
-    backup.unlock(password_for(ctx, password_file))
+    backup.check_password(password_for(ctx, password_file))
     token, digest = mint_capability()
     grant = Grant(
         name=name,
         account=account,
-        sender=sender.address,
+        sender=asyncio.run(address_here(output.store, output.node(), backup)),
         network=asyncio.run(output.node().identity()),
         recipient=resolve_address(ctx, recipient, "contact"),
         contract=contract,
@@ -164,7 +167,7 @@ def revoke(ctx: typer.Context, name: str) -> None:
     ctx.obj.emit({"revoked": name})
 
 
-def agent_app(store, request_token: str, password: str | None) -> web.Application:
+def agent_app(store, request_token: str, password: str | None, node_factory) -> web.Application:
     @web.middleware
     async def wallet_errors(request, handler):
         try:
@@ -205,15 +208,17 @@ def agent_app(store, request_token: str, password: str | None) -> web.Applicatio
         if password is None:
             raise WalletError("vault_locked", "Grant signing is disabled on this service.")
         proposal = parse_proposal(await request.read())
+        authority = (await signing_state(node_factory, proposal))["authority"]
         proof = await asyncio.to_thread(
             authorize,
             store,
             request.match_info["name"],
             token,
             proposal,
-            lambda name: unlock_account(store, name, password),
+            lambda name: signer_of(store, name, password, proposal),
+            authority,
         )
-        await asyncio.to_thread(Journal(store).record, proposal, proof)
+        await asyncio.to_thread(Journal(store).record, proposal, proof, authority)
         return web.json_response({"approval": proof.model_dump()})
 
     application = web.Application(
@@ -246,7 +251,7 @@ def serve(
         raise WalletError(
             "weak_credential", "Use at least 32 ASCII letters or digits for the request token."
         )
-    application = agent_app(ctx.obj.store, request_token, password)
+    application = agent_app(ctx.obj.store, request_token, password, ctx.obj.node)
     telegram_options = (telegram_token_file, telegram_owner_id, telegram_account)
     if any(option is not None for option in telegram_options):
         if None in telegram_options or password is None:
@@ -384,23 +389,23 @@ def telegram_review(
     if item.status != "awaiting_approval":
         raise WalletError("request_closed", "This request already has a decision.")
     backup = output.store.read("account", account, AccountBackup)
-    if backup.account.address != item.proposal.sender:
+    if not backup.signs_for(item.proposal.sender):
         raise WalletError("wrong_signer", "The signing account does not match the sender.")
     bot = Telegram(secret_file(token_file, "Telegram bot-token"), owner_id)
     accepted = asyncio.run(bot.ask(item.proposal, facts_now(output.node, item.proposal)))
-    wallet = backup.unlock(password_for(ctx, password_file)) if accepted else None
-    fee_limit = asyncio.run(signing_fee_limit(output.node, item.proposal)) if accepted else None
-    result = decide(output.store, proposal_id.upper(), wallet, fee_limit=fee_limit)
-    if result.approval:
-        Journal(output.store).record(result.proposal, result.approval)
+    if accepted:
+        password = password_for(ctx, password_file)
+        result = signed_decision(output.store, output.node, item.proposal, backup, password)
+    else:
+        result = decide(output.store, proposal_id.upper(), None)
     output.emit(request_data(result))
 
 
 def attach_telegram(
     application, store, bot: Telegram, account_name: str, password: str, node_factory
 ) -> None:
-    account = store.read("account", account_name, AccountBackup).account
-    if account.kind == "watch":
+    account = store.read("account", account_name, AccountBackup)
+    if account.account.kind == "watch":
         raise WalletError("watch_only", "Choose a signing account for the Telegram bridge.")
 
     async def approve_requests():
@@ -408,7 +413,9 @@ def attach_telegram(
         while True:
             entries = await asyncio.to_thread(store.entries, "request", Request)
             for item in entries:
-                if item.status != "awaiting_approval" or item.proposal.sender != account.address:
+                if item.status != "awaiting_approval":
+                    continue
+                if not account.signs_for(item.proposal.sender):
                     continue
                 proposal_id = item.proposal.proposal_id
                 if proposal_id in seen or item.proposal.expires_at <= now():
@@ -417,21 +424,13 @@ def attach_telegram(
                 try:
                     facts = await read_facts(node_factory, item.proposal)
                     accepted = await bot.ask(item.proposal, facts)
-                    wallet = (
-                        await asyncio.to_thread(unlock_account, store, account_name, password)
-                        if accepted
-                        else None
-                    )
-                    fee_limit = (
-                        await signing_fee_limit(node_factory, item.proposal) if accepted else None
-                    )
-                    result = await asyncio.to_thread(
-                        decide, store, proposal_id, wallet, fee_limit=fee_limit
-                    )
-                    if result.approval:
+                    if accepted:
+                        entry = store.read("account", account_name, AccountBackup)
                         await asyncio.to_thread(
-                            Journal(store).record, result.proposal, result.approval
+                            signed_decision, store, node_factory, item.proposal, entry, password
                         )
+                    else:
+                        await asyncio.to_thread(decide, store, proposal_id, None)
                 except WalletError as exc:
                     print(f"Telegram review {proposal_id}: {exc.code}", file=sys.stderr)
             await asyncio.sleep(1)

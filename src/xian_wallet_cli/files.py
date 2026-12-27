@@ -30,10 +30,11 @@ def write_new_bytes(path: Path, data: bytes) -> None:
 
 
 def load_document(path: Path, document: type[T]) -> T:
+    limit = document.MAX_BYTES
     with path.open("rb") as stream:
-        raw = stream.read(16_385)
-    if len(raw) > 16_384:
-        raise WalletError("invalid_document", "The wallet document exceeds 16 KiB.")
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise WalletError("invalid_document", f"The wallet document exceeds {limit // 1024} KiB.")
     return document.model_validate_json(raw)
 
 

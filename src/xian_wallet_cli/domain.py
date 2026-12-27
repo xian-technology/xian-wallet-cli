@@ -9,7 +9,7 @@ import re
 import stat
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
@@ -22,6 +22,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from xian_py.exception import AccountError
 from xian_py.transaction import (
     PreparedTransaction,
     canonical_json,
@@ -48,6 +49,7 @@ class WalletError(Exception):
 
 
 class Document(BaseModel):
+    MAX_BYTES: ClassVar[int] = 16_384  # of a file
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
@@ -72,18 +74,22 @@ def hybrid_sdk():
 
 
 class AccountAuthority(Document):
-    """Public committed account state from the owner's independently trusted node."""
+    """Public committed account state from the owner's independently trusted node.
+
+    Without a record, the account has not sent anything on this strict network yet."""
 
     network: Network
     sender: Address
     policy: dict
-    record: dict
+    record: dict | None
 
     @model_validator(mode="after")
     def validate_authority(self):
         sdk = hybrid_sdk()
-        sdk.AccountRecord.from_dict(self.record)
-        sdk.committed_policy_version(self.policy)
+        if self.record is not None:
+            sdk.AccountRecord.from_dict(self.record)
+        if sdk.committed_policy_version(self.policy) != 2 and self.record is None:
+            raise ValueError("the account has no record")
         return self
 
     def check(self, plan):
@@ -442,24 +448,39 @@ def read_arguments(path) -> dict:
     return value
 
 
+LEGACY = "xian-wallet-approval-v1"
+HYBRID = "xian-wallet-hybrid-approval-v1"
+# For the first transactions of an account. They carry its public keys.
+OPENING = "xian-wallet-opening-approval-v1"
+
+
 class Approval(Document):
-    version: Literal["xian-wallet-approval-v1", "xian-wallet-hybrid-approval-v1"] = (
-        "xian-wallet-approval-v1"
-    )
+    MAX_BYTES: ClassVar[int] = 32_768
+
+    version: Literal[
+        "xian-wallet-approval-v1",
+        "xian-wallet-hybrid-approval-v1",
+        "xian-wallet-opening-approval-v1",
+    ] = LEGACY
     proposal_id: Digest
     approval_signature: str
     transaction_signature: str
     tx_hash: Digest
+    record: dict | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_signatures(self):
-        # Fixed component sizes keep the combined approval below the existing 16 KiB file limit.
+        # Fixed component sizes keep the combined approval below its file limit.
         size = 128
-        if self.version == "xian-wallet-hybrid-approval-v1":
-            hybrid_sdk()
+        if self.version != LEGACY:
+            sdk = hybrid_sdk()
             from xian_accounts.hybrid import AUTH_BYTES
 
             size = AUTH_BYTES * 2
+            if self.version == OPENING:
+                sdk.AccountRecord.from_dict(self.record)
+        if self.version != OPENING and self.record is not None:
+            raise ValueError("only a first transaction carries the keys")
         for signature in (self.approval_signature, self.transaction_signature):
             if len(signature) != size or re.fullmatch("[0-9a-f]+", signature) is None:
                 raise ValueError("invalid approval signature encoding")
@@ -468,6 +489,12 @@ class Approval(Document):
 
 def active_signer_for(plan, wallet, authority):
     authority.check(plan)
+    if isinstance(wallet, Wallet):
+        raise WalletError(
+            "upgrade_required",
+            "This network needs new keys for this address. Protect it once with account upgrade, "
+            "or add the keys that it already has with account add-keys.",
+        )
     if (
         not isinstance(wallet, hybrid_sdk().HybridWallet)
         or wallet.chain_id != plan.network.chain_id
@@ -477,7 +504,13 @@ def active_signer_for(plan, wallet, authority):
             "authority_mismatch", "The active backup belongs to a different sender or chain."
         )
     try:
+        if wallet.policy_version == 2 == authority.policy["version"]:
+            return wallet.for_record(authority.record)
         return wallet.with_committed_policy(authority.policy, authority.record)
+    except AccountError as exc:
+        raise WalletError(
+            exc.code, f"{exc} Take its keys into the vault with account add-keys."
+        ) from exc
     except ValueError as exc:
         raise WalletError(
             "authority_mismatch", "The active backup differs from the current trusted authority."
@@ -502,13 +535,17 @@ def sign_plan(
         raise WalletError("wrong_signer", "The signing key does not match the sender.")
     if authority is not None:
         wallet = active_signer_for(plan, wallet, authority)
+    if not isinstance(wallet, Wallet):
+        # Without an answer of the network, the first transaction's form always works.
         transaction = create_tx(plan.payload, wallet)
+        auth = transaction["metadata"]["auth"]
         return Approval(
-            version="xian-wallet-hybrid-approval-v1",
+            version=OPENING if "record" in auth else HYBRID,
             proposal_id=plan.proposal_id,
             approval_signature=wallet.sign_approval(plan.proposal_id),
-            transaction_signature=transaction["metadata"]["auth"]["signature"],
+            transaction_signature=auth["signature"],
             tx_hash=prepare_transaction(transaction).tx_hash,
+            record=auth.get("record"),
         )
     transaction = create_tx(plan.payload, wallet)
     return Approval(
@@ -519,14 +556,33 @@ def sign_plan(
     )
 
 
-def _hybrid_metadata(plan, approval, authority):
-    authority.check(plan)
-    if approval.version != "xian-wallet-hybrid-approval-v1":
+def _approved_record(plan, approval, authority):
+    """The keys that must have signed: those of the network, or for a first transaction its own."""
+    if authority is not None:
+        authority.check(plan)
+    if approval.version == OPENING:
+        sdk = hybrid_sdk()
+        record = sdk.AccountRecord.from_dict(approval.record)
+        if record.epoch != 0 or sdk.account_address(record) != plan.sender:
+            raise WalletError("invalid_approval", "These keys do not belong to the sender.")
+        if authority is not None and authority.record not in (None, record.to_dict()):
+            raise WalletError("stale_authority", "The keys of this account were replaced.")
+        return record
+    if approval.version != HYBRID:
         raise WalletError(
             "invalid_approval", "The current account authority requires a hybrid approval."
         )
+    if authority.record is None:
+        raise WalletError(
+            "missing_authority", "The network does not have the keys of this account."
+        )
+    return hybrid_sdk().AccountRecord.from_dict(authority.record)
+
+
+def _hybrid_metadata(plan, approval, authority):
     sdk = hybrid_sdk()
-    current = sdk.AccountRecord.from_dict(authority.record)
+    current = _approved_record(plan, approval, authority)
+    opening = approval.version == OPENING
     if not sdk.verify_wallet_approval(current, plan.proposal_id, approval.approval_signature):
         raise WalletError("invalid_approval", "The hybrid proposal signature failed verification.")
     if not sdk.verify(
@@ -534,13 +590,19 @@ def _hybrid_metadata(plan, approval, authority):
         current.epoch,
         canonical_json(plan.payload).encode(),
         bytes.fromhex(approval.transaction_signature),
+        role="opening" if opening else "transaction",
     ):
         raise WalletError(
             "invalid_approval", "The hybrid transaction signature failed verification."
         )
+    if opening:
+        auth = {"scheme": sdk.OPENING_SCHEME, "record": current.to_dict()}
+    else:
+        auth = {"scheme": sdk.SCHEME}
+    strict = opening or authority.policy["version"] == 2
     return {
-        "tx_format": "xian_account_v2" if authority.policy["version"] == 2 else sdk.TX_FORMAT,
-        "auth": {"scheme": sdk.SCHEME, "signature": approval.transaction_signature},
+        "tx_format": "xian_account_v2" if strict else sdk.TX_FORMAT,
+        "auth": {**auth, "signature": approval.transaction_signature},
     }
 
 
@@ -550,10 +612,10 @@ def verify_approval(
     if approval.proposal_id != plan.proposal_id:
         raise WalletError("approval_mismatch", "The approval covers a different proposal.")
     payload = plan.payload
-    if authority is not None:
+    if authority is not None or approval.version == OPENING:
         metadata = _hybrid_metadata(plan, approval, authority)
     else:
-        if approval.version != "xian-wallet-approval-v1":
+        if approval.version != LEGACY:
             raise WalletError(
                 "missing_authority",
                 "Hybrid approval verification requires a trusted current record.",

@@ -9,7 +9,7 @@ import typer
 
 from . import shielded
 from .accounts_cli import PasswordFile, password_for
-from .activity import Activity, refresh_activity
+from .activity import Activity, by_sender, refresh_activity
 from .domain import NATIVE_POOL, WalletError, atom_amount, xian_value
 from .files import write_new
 from .matrict import ONE_PRIVATE_PIECE, execute, locked_backup, save_backup
@@ -270,12 +270,12 @@ def status(
             raise WalletError(
                 "network_mismatch", "The selected network changed while reading activity."
             )
-        await refresh_activity(node, ctx.obj.store, payer)
+        await refresh_activity(node, ctx.obj.store, {payer} if payer else None)
         if network != await node.identity():
             raise WalletError(
                 "network_mismatch", "The selected network changed while reading receipts."
             )
-        return private_activity(ctx.obj.store, network, payer)
+        return private_activity(ctx.obj.store, network, {payer} if payer else None)
 
     history = asyncio.run(recent())
     help_text = "For a pending payment, check receipt HASH before sending again."
@@ -315,7 +315,7 @@ def show_device_activity(history):
         typer.echo(f"  Public fee payer  {row['public_fee_payer']}")
 
 
-def private_activity(store, network, payer):
+def private_activity(store, network, payers):
     rows = sorted(store.entries("activity", Activity), key=lambda row: row.timestamp, reverse=True)
     history = [
         {
@@ -328,7 +328,7 @@ def private_activity(store, network, payer):
         }
         for row in rows
         if row.network == network
-        and (payer is None or row.sender == payer)
+        and by_sender(row, payers)
         and (row.contract == NATIVE_POOL or row.private_operation == "allowance")
     ]
     return [

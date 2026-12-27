@@ -55,10 +55,9 @@ xian-wallet receive primary --qr
 xian-wallet ui
 ```
 
-This uses a mnemonic account, for networks that permit classical accounts. A new
-mnemonic account cannot be used on a strict network: there, follow
-[hybrid account setup](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#hybrid-accounts) before you accept funds, and
-prefund only the registration fee at the address from `account create-hybrid`.
+The account is free and ready at once: receive XIAN with it, and send. Its recovery
+phrase gives the same address in the browser and mobile wallets. The address appears
+once the wallet has reached your network for the first time.
 
 ## Accounts
 
@@ -66,24 +65,25 @@ Each command follows `xian-wallet`:
 
 | Command | Purpose |
 | --- | --- |
-| `account restore NAME --mnemonic-file FILE --index INDEX` | restore the same address as in the browser and mobile wallets |
+| `account restore NAME --mnemonic-file FILE --index INDEX` | restore the same address as in the browser and mobile wallets, and find the others that were used |
+| `account search NAME` | look again for older addresses and used accounts of the recovery phrase |
 | `account derive SOURCE NAME --index INDEX` | another account from the same recovery phrase |
 | `account import-key NAME --key-file FILE` | import a raw Ed25519 key |
-| `account upgrade --out FOLDER` | move an old address to new keys on a network that lists it; see [the guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#move-an-old-address-to-new-keys) |
+| `account upgrade [NAME] --out FOLDER` | protect an old address with new keys on a network that lists it; see [the guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#move-an-old-address-to-new-keys) |
+| `account add-keys NAME --active-backup FILE` | take new keys from a file into the vault |
 | `account watch NAME ADDRESS` | follow a public address |
 | `account restore-backup FILE` | verify and restore an encrypted backup |
 | `account export-recovery NAME --out FILE` | write the mnemonic to an owner-only file for offline storage |
-| `account list` | show local addresses, offline |
+| `account list` | show the addresses of your accounts on the selected network |
 | `account rename OLD NEW` | change the local name; grants go with it |
 | `account remove NAME --backup FILE` | test the backup, then remove the account and its grants from this device |
 
-`receive NAME` and the Accounts tab check the selected, synced node before they show
-an address or QR code. Strict networks need a registered hybrid account. Confirm
-separately that you hold the matching keys, above all for watch-only accounts.
+A network can require accounts that also sign with ML-DSA-65, which quantum computers
+can't break. The wallet finds that out by itself and shows the address that works on the
+selected network. An older account can then have two; see
+[Addresses](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#addresses).
 
-The vault unlocks only for each sensitive operation and asks for its password
-locally. The wallet also registers, rotates and recovers hybrid accounts that sign
-with Ed25519 and ML-DSA-65.
+The vault unlocks only for each sensitive operation and asks for its password locally.
 
 ## Networks
 

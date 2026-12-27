@@ -7,17 +7,20 @@ transaction signature. Signing and submission verify that identity and the
 transaction hash. The original v1 native transfer messages retain their
 wire shape.
 
-Registered hybrid accounts use a second approval version. The active keys sign
-the proposal ID in a dedicated SDK domain and the transaction payload in its
-protocol domain. Both signatures use Ed25519 and ML-DSA-65. An authority
-file binds the committed record to a network fingerprint and sender for offline
-review. Submission fetches the policy and record from the configured verifying
-node. A local registry record blocks classical fallback and observed epoch or
-policy rollback for that sender. Registration, rotation and recovery publish the
-next encrypted master and reopen both backups before signing. Their signed
-transitions can be relayed and retried by hash without sharing custody.
-Both rotation and recovery require a signature from the committed recovery
-role. Offline signing and online relay each check that authority.
+Accounts of strict networks use two more approval versions. Their active keys sign the
+proposal ID in the role `wallet_approval` and the transaction payload in its protocol
+domain, both with Ed25519 and ML-DSA-65. The version for the first transactions carries
+the public record, which must hash to the sender's address and equal the one of the
+network if that has any. The transaction signature then has the role `opening`, so neither
+version can pass for the other. Submission reads policy and record from the configured
+verifying node. The signer remembers the last ones it saw and refuses to go back.
+Key changes publish the next encrypted master and reopen both backups before signing.
+They need a signature of the committed recovery role and can be retried by hash.
+
+`addresses.py` decides which address of an account is shown. It keeps what it learned per
+chain ID: whether it is strict, which never turns back, which old addresses work, and what
+was shown. Signing does not depend on it: an account signs for the sender of the proposal
+with whatever keys it has for that address.
 
 `state.py` owns the local SQLite transaction boundary. Public account
 metadata, contacts, profiles and watched assets are separate from custody.

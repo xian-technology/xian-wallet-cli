@@ -1,0 +1,11 @@
+{
+ "version": "xian-wallet-vault-v1",
+ "account": {
+  "name": "me",
+  "address": "1e5db74c335a42751f8fc3593c9f4329fa45b9035115f44d20db27e8da80eb16",
+  "kind": "mnemonic",
+  "index": 0
+ },
+ "salt": "84ca888e2ba658334041a5accbdbcf1f",
+ "ciphertext": "4e96137030717d64104b08788793f6b9c3458611240259910230cf766c740f686d9a172bb023793a34a88f361050bdf015f79078dc178baa6ee264e54419b850dda5394df87ee31d5dfb00db8f97682caa99f3b362f23a54296486fc429cbcf879bb840b1a5bc497fdfb8c25f565c405197bcf"
+}

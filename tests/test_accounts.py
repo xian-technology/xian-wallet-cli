@@ -1,5 +1,6 @@
 import json
 
+from conftest import OldNetwork
 from typer.testing import CliRunner
 from xian_py.account_master import create_account_master
 from xian_py.wallet import Wallet
@@ -12,7 +13,12 @@ PHRASE = (
 )
 
 
-def test_restore_derive_backup_and_list_without_exposing_secrets(tmp_path):
+def test_restore_derive_backup_and_list_without_exposing_secrets(tmp_path, monkeypatch):
+    class Node(OldNetwork):
+        async def identity(self):
+            return Network(chain_id="local", first_block_hash="A" * 64)
+
+    monkeypatch.setattr(Output, "node", lambda self: Node())
     runner = CliRunner()
     home = tmp_path / "wallet"
     password = tmp_path / "password"
@@ -50,12 +56,12 @@ def test_restore_derive_backup_and_list_without_exposing_secrets(tmp_path):
     assert PHRASE.encode() not in (home / "wallet.sqlite3").read_bytes()
 
 
-def test_receive_checks_account_on_selected_network_before_sharing(monkeypatch):
+def test_receive_says_what_the_network_knows_about_a_watched_address(monkeypatch):
     chain = Network(chain_id="local", first_block_hash="A" * 64)
     master = create_account_master(chain.chain_id)
     address = master["sender"]
 
-    class Node:
+    class Node(OldNetwork):
         policy = {"version": 1, "transition_chi": 1000, "enrollment_open": True}
         record = None
 
@@ -66,54 +72,40 @@ def test_receive_checks_account_on_selected_network_before_sharing(monkeypatch):
             assert contract == "_accounts"
             if variable == "policy":
                 return self.policy
-            assert variable == "records" and keys == (address,)
-            return self.record
+            assert keys == (address,)
+            return self.record if variable == "records" else None
 
     node = Node()
     monkeypatch.setattr(Output, "node", lambda self: node)
     runner = CliRunner()
     assert runner.invoke(app, ["account", "watch", "primary", address]).exit_code == 0
-    receive = ["--json", "receive", "primary"]
-    assert json.loads(runner.invoke(app, receive).stdout)["data"]["address"] == address
+
+    def receive():
+        data = json.loads(runner.invoke(app, ["--json", "receive", "primary"]).stdout)["data"]
+        assert data["address"] == address
+        return data.get("note")
+
+    assert receive() is None
+    # Nobody can tell a new address before its first transaction from an old useless one.
     node.policy = {"version": 2, "transition_chi": 1000}
-    for args in (receive, ["receive", "primary", "--qr"]):
-        result = runner.invoke(app, args)
-        assert result.exit_code == 2
-        assert address not in result.output
-        assert "registered hybrid" in result.output
+    assert "has not seen this address yet" in receive()
     node.record = master["record"]
-    assert json.loads(runner.invoke(app, receive).stdout)["data"]["address"] == address
-    assert json.loads(runner.invoke(app, [*receive, "--qr"]).stdout)["data"]["address"] == address
+    assert receive() is None
     assert "█" in runner.invoke(app, ["receive", "primary", "--qr"]).stdout
     assert "█" not in runner.invoke(app, ["receive", "primary"]).stdout
     node.policy = None
-    result = runner.invoke(app, receive)
-    assert result.exit_code == 2 and "missing_authority" in result.stdout
+    assert "odd answers" in receive()
 
 
-def test_missing_hybrid_sdk_never_generates_legacy_keys(tmp_path, monkeypatch):
+def test_a_missing_part_of_the_sdk_never_leads_to_old_keys(tmp_path, monkeypatch):
     import sys
 
-    from typer.testing import CliRunner
-
-    from xian_wallet_cli.cli import app
-
     monkeypatch.setitem(sys.modules, "xian_py.hybrid", None)
-    folder = tmp_path / "keys"
-    result = CliRunner().invoke(
-        app,
-        [
-            "--json",
-            "account",
-            "create-hybrid",
-            "--chain-id",
-            "local",
-            "--transition-chi",
-            "10",
-            "--out",
-            str(folder),
-        ],
-    )
-    assert result.exit_code == 2
-    assert "hybrid_sdk_required" in result.stdout
-    assert not folder.exists()
+    password = tmp_path / "password"
+    password.write_text("local test vault password")
+    password.chmod(0o600)
+    args = ["--json", "account", "create", "me", "--password-file", str(password)]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 2 and "hybrid_sdk_required" in result.stdout
+    accounts = CliRunner().invoke(app, ["--json", "account", "list"]).stdout
+    assert json.loads(accounts)["data"]["accounts"] == []

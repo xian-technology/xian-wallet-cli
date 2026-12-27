@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from conftest import OldNetwork
 from typer.testing import CliRunner
 from xian_py.wallet import Wallet
 
@@ -27,7 +28,12 @@ def sealed():
 
 
 @pytest.fixture
-def wallet(tmp_path, sealed):
+def wallet(tmp_path, sealed, monkeypatch):
+    class Node(OldNetwork):
+        async def identity(self):
+            return Network(chain_id="wallet-test", first_block_hash="A" * 64)
+
+    monkeypatch.setattr(cli, "Rpc", lambda _url: Node())
     store = Store(tmp_path / "home")
     store.add("account", "me", sealed["me"])
     store.add("grant", "daily", grant("daily", OWNER.public_key))
@@ -118,7 +124,7 @@ def test_removes_after_the_backup_has_proven_itself(wallet, backup, password, co
         assert wallet.run(*args, code=2)["code"] == code
         assert names(wallet) == ["me"]
         return
-    assert wallet.run(*args)["address"] == OWNER.public_key
+    assert wallet.run(*args)["removed"] == "me"
     assert names(wallet) == []
     # Restoring the account must not bring back what an agent was allowed.
     assert [item.name for item in wallet.store.entries("grant", Grant)] == ["others"]

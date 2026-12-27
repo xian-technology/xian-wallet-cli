@@ -123,7 +123,7 @@ def test_agent_fetches_only_the_authenticated_inbox_decision(tmp_path):
         store = Store(tmp_path / "wallet")
         draft = proposal(1)
         token, _ = mint_capability()
-        client = TestClient(TestServer(agent_app(store, token, None)))
+        client = TestClient(TestServer(agent_app(store, token, None, None)))
         await client.start_server()
         try:
             response = await client.post("/requests", json=draft.model_dump())

@@ -7,104 +7,6 @@ from typer.testing import CliRunner
 from xian_wallet_cli.cli import app
 
 
-def test_native_account_files_preserve_both_roles_and_sign_exact_registration(tmp_path):
-    from xian_accounts.hybrid import AccountRecord, account_address, verify
-    from xian_py.account_master import account_backup_from_master, import_account_master
-    from xian_py.hybrid import decrypt_backup
-    from xian_py.transaction import canonical_json
-
-    password = tmp_path / "password"
-    password.write_text("")
-    password.chmod(0o600)
-    folder = tmp_path / "new-account"
-    args = [
-        "--json",
-        "account",
-        "create-hybrid",
-        "--chain-id",
-        "local-test",
-        "--transition-chi",
-        "1234",
-        "--out",
-        str(folder),
-        "--password-file",
-        str(password),
-    ]
-    assert CliRunner().invoke(app, args).exit_code == 2
-    assert not folder.exists()
-    password.write_text("a" * 11)
-    assert CliRunner().invoke(app, args).exit_code == 2
-    assert not folder.exists()
-    password.write_text("a" * 12)
-    result = CliRunner().invoke(app, args)
-    assert result.exit_code == 0, result.output
-    master = import_account_master((folder / "master.json").read_text(), password.read_text())
-    active = decrypt_backup((folder / "active.json").read_text(), password.read_text())
-    assert active == account_backup_from_master(master, "active")
-    record = AccountRecord.from_dict(active["record"])
-    sender = account_address(record)
-    assert json.loads(result.stdout)["data"]["address"] == sender
-    tx = json.loads((folder / "registration.json").read_text())
-    assert tx["payload"] == {
-        "chain_id": "local-test",
-        "contract": "_accounts",
-        "function": "create",
-        "kwargs": {"record": active["record"]},
-        "nonce": 0,
-        "sender": sender,
-        "chi_supplied": 1234,
-    }
-    assert all(f.stat().st_mode & 0o777 == 0o600 for f in folder.iterdir())
-    assert master["master_seed"] not in result.output
-    assert verify(
-        record.active,
-        0,
-        canonical_json(tx["payload"]).encode(),
-        bytes.fromhex(tx["metadata"]["auth"]["signature"]),
-        role="new_active",
-    )
-    from xian_wallet_cli import cli
-    from xian_wallet_cli.chain import Finality
-    from xian_wallet_cli.domain import Network
-
-    captured = []
-
-    class Node:
-        async def identity(self):
-            return Network(chain_id="local-test", first_block_hash="A" * 64)
-
-        async def lookup(self, tx_hash):
-            return None
-
-        async def broadcast(self, transaction):
-            captured.append(transaction)
-
-        async def wait(self, tx_hash, seconds):
-            return Finality(tx_hash=tx_hash, status="completed", height=1)
-
-    from unittest.mock import patch
-
-    with patch.object(cli.Output, "node", lambda self: Node()):
-        submit = [
-            "--json",
-            "account",
-            "register",
-            str(folder / "registration.json"),
-            "--address",
-            sender,
-        ]
-        assert CliRunner().invoke(app, submit).exit_code == 0
-        assert (
-            len(captured) == 1
-            and captured[0].tx_hash == json.loads(result.stdout)["data"]["tx_hash"]
-        )
-        tx["metadata"]["auth"]["recovery_proof"] = tx["metadata"]["auth"]["signature"]
-        (folder / "registration.json").write_text(json.dumps(tx))
-        assert CliRunner().invoke(app, submit).exit_code == 2
-        assert len(captured) == 1
-    assert CliRunner().invoke(app, args).exit_code != 0
-
-
 def test_review_uses_separate_committed_authority_and_blocks_legacy_proof(tmp_path, monkeypatch):
     from time import time
 
@@ -270,8 +172,8 @@ def test_hybrid_key_change_and_active_restoration_use_current_roles(
     password.write_text("wallet backup password")
     password.chmod(0o600)
     network = Network(chain_id="wallet-test", first_block_hash="A" * 64)
-    draft = MasterAccountTransitionDraft.create(network.chain_id)
-    sender = draft.active["sender"]
+    sender = "5" * 64
+    draft = MasterAccountTransitionDraft(network.chain_id, sender, 1, policy_version=2)
     current = AccountAuthority(
         network=network,
         sender=sender,
@@ -357,7 +259,7 @@ def test_hybrid_key_change_and_active_restoration_use_current_roles(
     assert result.exit_code == 0, result.output
     assert json.loads((out / "master.json").read_text())["kind"] == "xian-account-master-encrypted"
     active = decrypt_backup((out / "active.json").read_text(), password.read_text())
-    assert active["sender"] == sender and active["record"]["epoch"] == 1
+    assert active["sender"] == sender and active["record"]["epoch"] == 2
     tx = json.loads((out / "transition.json").read_bytes())
     assert tx["payload"]["function"] == operation and tx["payload"]["kwargs"] == {
         "record": active["record"]

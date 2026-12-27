@@ -74,7 +74,9 @@ def replace_account(store: Store, entry: AccountBackup, new: AccountBackup | Non
                 insert_record(db, "grant", grant.name, moved)
 
 
-def decide(store: Store, proposal_id: str, wallet: Wallet | None, *, fee_limit=None) -> Request:
+def decide(
+    store: Store, proposal_id: str, wallet: Wallet | None, *, fee_limit=None, authority=None
+) -> Request:
     with store.transaction(write=True) as db:
         row = db.execute(
             "SELECT data FROM records WHERE namespace='request' AND name=?", (proposal_id,)
@@ -87,7 +89,9 @@ def decide(store: Store, proposal_id: str, wallet: Wallet | None, *, fee_limit=N
         if wallet is None:
             result = Request(proposal=request.proposal, status="declined")
         else:
-            proof = sign_once(db, request.proposal, wallet, fee_limit=fee_limit)
+            proof = sign_once(
+                db, request.proposal, wallet, authority=authority, fee_limit=fee_limit
+            )
             result = Request(proposal=request.proposal, status="approved", approval=proof)
         db.execute(
             "UPDATE records SET data=? WHERE namespace='request' AND name=?",
@@ -151,13 +155,14 @@ def authorize(
     token: str,
     proposal: Proposal,
     unlock: Callable[[str], Wallet],
+    authority=None,
 ) -> Approval:
     # Unlock before taking the write lock; read the grant again inside the transaction.
     grant = store.read("grant", name, Grant)
     validate_grant(grant, token)
     wallet = unlock(grant.account)
     with store.transaction(write=True) as db:
-        return authorize_in_transaction(db, grant, token, proposal, wallet)
+        return authorize_in_transaction(db, grant, token, proposal, wallet, authority)
 
 
 def validate_grant(grant: Grant, token: str) -> None:
@@ -167,7 +172,9 @@ def validate_grant(grant: Grant, token: str) -> None:
         raise WalletError("grant_expired", "The grant has expired.")
 
 
-def authorize_in_transaction(db, original: Grant, token: str, proposal: Proposal, wallet: Wallet):
+def authorize_in_transaction(
+    db, original: Grant, token: str, proposal: Proposal, wallet: Wallet, authority=None
+):
     name = original.name
     row = db.execute(
         "SELECT data FROM records WHERE namespace='grant' AND name=?", (name,)
@@ -185,7 +192,7 @@ def authorize_in_transaction(db, original: Grant, token: str, proposal: Proposal
     if used:
         return Approval.model_validate_json(used[0])
     updated = enforce_budget(grant, proposal, amount)
-    proof = sign_once(db, proposal, wallet)
+    proof = sign_once(db, proposal, wallet, authority=authority)
     db.execute(
         "UPDATE records SET data=? WHERE namespace='grant' AND name=?",
         (updated.model_dump_json(), name),

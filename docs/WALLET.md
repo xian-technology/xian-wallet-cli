@@ -1,90 +1,101 @@
 # Wallet workflows
 
-## Hybrid accounts
+## Addresses
 
-The terminal wallet installs the Python SDK's HD and hybrid signing support by
-default. From a standalone checkout, use the lockfile to select the matching
-SDK and account-library commits.
+`account create NAME` makes an account with a new recovery phrase. It costs nothing, needs
+no registration and has its address at once. The first payment works like every other.
+
+A recovery phrase has two addresses. Older networks use one, and strict networks, which
+require new accounts, the other. The wallet asks the selected node which kind it is and
+shows the address that works there:
+
+- **A network the wallet never reached:** no address yet. It appears after the first
+  contact and stays available without a connection.
+- **A strict network:** the new address. If the network took over the old address with its
+  XIAN, the old one comes first until you change that yourself, and `other_address` is the
+  new one. Both work: use the full address after `--from`.
+- **An imported key that a strict network does not know:** no address, because nobody
+  could move XIAN sent to it. Create a new account.
+
+`account restore` also looks for older addresses and for used accounts of the phrase and
+adds them under names such as `primary-1`. If the network could not be reached,
+run `account search NAME` later. It is also needed once for accounts that an earlier version
+of this wallet made.
+
+Once a network was strict, it stays strict for this wallet. If a node says otherwise,
+your address stays and the wallet warns you: use another node before you send. If you know
+from a trusted source that a network is strict, say so with `network add … --strict-accounts`,
+so that not even the first answer has to be believed.
+
+A watched address that the network has not seen can be a new account or an old address
+that nobody can use there. The wallet says so, because it can't tell.
+
+## Approve on an offline machine
+
+An account of a recovery phrase can approve without any connection: its first transactions
+carry its public keys. A machine that is never connected can't ask what the network
+requires, so tell it once, before you create the account. Then it shows the address:
 
 ```sh
-uv sync --locked
-uv run --locked xian-wallet --help
+xian-wallet network add main https://node.example --chain-id "$CHAIN_ID" --first-block-hash "$HASH" --strict-accounts
+xian-wallet network use main
+xian-wallet account create primary
 ```
 
-Use `uv run --locked xian-wallet` or the checkout's `.venv/bin/xian-wallet` for
-the commands below.
-Generate the master and active backup on the owner's offline machine. Set
-`CHAIN_ID` to the intended chain and `REGISTRATION_CHI` from its committed
-account policy.
+The connected machine only watches the address, prepares and submits:
 
 ```sh
-xian-wallet account create-hybrid --chain-id "$CHAIN_ID" --transition-chi "$REGISTRATION_CHI" --out custody
-```
-
-Record the returned address, keep `master.json` offline and use the encrypted
-`active.json` on the signing machine. The master can recover both roles.
-Fund the new address for its registration fee. On the machine connected to your
-own verifying node, relay `registration.json` and export the resulting public
-authority. The wallet verifies both role proofs and the self-certifying address
-before registration. The first block hash in a named network profile should
-come from an independent source.
-
-```sh
-xian-wallet account register registration.json --address "$ADDRESS"
-xian-wallet account export-authority "$ADDRESS" --out authority.json
 xian-wallet account watch primary "$ADDRESS"
-xian-wallet receive primary --qr
 xian-wallet prepare --from "$ADDRESS" --to "$RECIPIENT" --amount 1 --out proposal.json
-```
-
-Public receive and the dashboard query the selected synced node. Under
-strict policy, an unregistered address cannot spend and the wallet withholds
-its receive address and QR. A watch entry only tracks the address. Verify
-custody against the exported record before accepting funds. Use
-`account list` for offline inventory without a registration check.
-
-Transfer the authority file to the offline wallet through an independently
-authenticated channel. Obtain a fresh file after rotation, recovery or a
-policy change. A first-block pin identifies the network. Current registry
-reads require an honest, synchronized verifying RPC. An offline machine can
-recognize rotations it has already seen and needs fresh trusted input to learn
-about later ones. Approve locally, then relay only the proposal and approval.
-
-```sh
-xian-wallet approve proposal.json --active-backup active.json --authority authority.json --out approval.json
+xian-wallet approve proposal.json --account primary --out approval.json
 xian-wallet submit proposal.json --approval approval.json
 ```
 
-The signature on the full proposal binds its network fingerprint, expiry,
-estimated cost and maximum cost. It is signed with the active keys in the
-signing role `wallet_approval`, so it never verifies as a transaction.
-Approvals made by earlier wallet versions are refused; approve the proposal
-again. A separate signature binds the exact chain transaction. Submission checks both against the current registered active
-keys. Each wallet remembers the strongest policy and latest epoch it has seen
-for a sender on that network. Hybrid active backups support reviewed
-transaction approval. XSC-002 account permits and x402 payments are hybrid
-`contract_proof` proofs signed with the active keys. Agent grants and message
-signing still use their own classical authority models.
+Only `approve` runs on the offline machine, where `primary` is the account with the keys.
 
-To change both key pairs, export fresh authority and obtain the next committed
-nonce from your verifying node. On the offline machine, authorize either
-operation with the current encrypted master or encrypted recovery-role backup.
-The backup password must have at least 12 characters. Both operations write
-the next encrypted master and active backup before signing. The example assumes the current files live in
-`custody/`.
+An approval has two signatures. One covers the whole proposal with its network, expiry
+and highest cost, in the role `wallet_approval`, so it never counts as a transaction. The
+other one covers the exact transaction. The approval of a first transaction also has the
+public keys, and they must belong to the sender's address. `submit` checks
+both signatures against the keys that your node has. Each wallet remembers the latest keys
+and the strictest policy it has seen for a sender and refuses to go back.
+
+The keys can also stay in an encrypted file outside the vault. Then bring the public
+keys from a connected machine through a channel you trust:
 
 ```sh
-xian-wallet account change-keys rotate --credential custody/master.json --authority authority.json --nonce "$NEXT_NONCE" --out rotated
-xian-wallet account submit-transition rotated/transition.json --address "$ADDRESS"
-xian-wallet account export-authority "$ADDRESS" --out rotated-authority.json
+xian-wallet account export-authority "$ADDRESS" --out authority.json
+xian-wallet approve proposal.json --active-backup active.json --authority authority.json --out approval.json
 ```
 
-For recovery, use `account change-keys recover --credential custody/master.json`
-with the corresponding current authority, next nonce and new output directory.
-Keep both generations of backups until your verifying node reports a successful
-receipt and the exported record contains the new keys. Retry the exact signed
-transition after a timeout. The account address stays the same. To reconstruct
-an active backup from the current master on the offline machine:
+Permits and x402 payments are signed with the same keys. A contract can check them only
+after the first transaction of the account. New accounts can't sign messages.
+
+## Change the keys of an account
+
+If somebody may have seen your keys, replace them. The address stays the same. Afterwards
+the recovery phrase alone no longer opens the account on this network: you need the new
+files.
+
+Export the current public keys, and get the next nonce of the account from your node. Then
+authorize the change, offline if you like:
+
+```sh
+xian-wallet account export-authority primary --out authority.json
+xian-wallet account change-keys rotate --account primary --authority authority.json --nonce "$NEXT_NONCE" --out rotated
+xian-wallet account submit-transition rotated/transition.json --address "$ADDRESS"
+xian-wallet account add-keys primary --active-backup rotated/active.json
+```
+
+`change-keys` writes `rotated/master.json` and `rotated/active.json`, encrypted, and opens
+both again before it signs. The password needs at least 12 characters. Copy
+`master.json` to a second place. It replaces the keys the next time, with
+`--credential rotated/master.json` in place of `--account`. `add-keys` takes the new keys
+into the vault as soon as the network has them, and `account backup` then includes them.
+
+`change-keys recover` does the same if only the recovery keys are left. Keep the old files
+until the network has the new keys. After a timeout, submit the same signed file again. To
+get `active.json` back from the master:
 
 ```sh
 xian-wallet account restore-active --master rotated/master.json --authority rotated-authority.json --out restored-active.json
@@ -109,10 +120,12 @@ Each of them can register new keys once, with the old private key or recovery ph
 until the validators close this. The address and its balance stay the same.
 
 ```sh
-xian-wallet --network NAME account upgrade --out my-new-keys
+xian-wallet --network NETWORK account upgrade primary --out my-new-keys
 ```
 
-The wallet asks for the old key or phrase and for a new password. For a phrase it tries
+With the name of an account, the wallet uses its key and password, and the account can
+send right afterwards. Make a new `account backup` then: older ones don't have the new keys.
+Without a name, the wallet asks for the old key or phrase and for a new password. For a phrase it tries
 the addresses that the browser and mobile wallets and the Python SDK ever made from it.
 If several of them are listed, choose one with `--address` and use a new folder for each.
 
@@ -125,11 +138,11 @@ If the command stops at any point, run it again with the same folder. It keeps t
 saved keys and never pays twice. Exit code 3 means that no block confirmed it yet, and 4 that you
 chose not to send. Never delete the folder before the command has said `completed`.
 
-Afterwards `my-new-keys/active.json` and `my-new-keys/authority.json` approve payments
-as [above](#hybrid-accounts):
+After an upgrade without a name, take the new keys into the vault, or approve payments with
+the files as [above](#approve-on-an-offline-machine):
 
 ```sh
-xian-wallet approve proposal.json --active-backup my-new-keys/active.json --authority my-new-keys/authority.json --out approval.json
+xian-wallet account add-keys primary --active-backup my-new-keys/active.json
 ```
 
 A program passes `--key-file`, `--password-file` and `--yes`.
@@ -345,8 +358,9 @@ amount ceiling, settlement contract and exact HTTPS or loopback resource.
 For a custom XSC-002 token, replace `--asset currency` with its deployed
 contract name, such as `--asset con_shop`. Quote the maximum in that token's
 units. The settlement contract must support the selected token.
-Approve with `x402 approve offer.json --active-backup FILE --out payment.json`.
-Use the registered payer's encrypted active backup. Approval checks token
+Approve with `x402 approve offer.json --account NAME --out payment.json`, or with
+`--active-backup FILE` for keys outside the vault. The payer must have sent a transaction
+before. Approval checks token
 support and reads the current account epoch and that token's permit nonce
 from the node.
 The agent runs `x402 submit offer.json payment.json --out response.data`.

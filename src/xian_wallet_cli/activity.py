@@ -6,9 +6,11 @@ from collections.abc import Callable
 from typing import Literal
 
 from pydantic import Field
+from xian_py.wallet import Wallet
 
-from .chain import Finality, TransferNetwork, current_authority, now
+from .chain import Finality, now
 from .domain import (
+    LEGACY,
     NATIVE_POOL,
     AccountAuthority,
     Address,
@@ -56,20 +58,12 @@ def nonce_key(plan: Proposal) -> str:
 
 def remember_authority(db, network, sender, current):
     key = activity_key(network, sender)
-    row = db.execute(
-        "SELECT data FROM records WHERE namespace='hybrid-authority' AND name=?", (key,)
-    ).fetchone()
-    if row:
-        prior = AccountAuthority.model_validate_json(row[0])
+    if prior := known_authority(db, network, sender):
         if current is None:
             raise WalletError(
                 "missing_authority", "This wallet already requires hybrid authority for the sender."
             )
-        if (
-            current.record["epoch"] < prior.record["epoch"]
-            or current.policy["version"] < prior.policy["version"]
-            or (current.record["epoch"] == prior.record["epoch"] and current.record != prior.record)
-        ):
+        if goes_back(prior, current):
             raise WalletError(
                 "stale_authority",
                 "The supplied authority conflicts with a newer or different trusted record.",
@@ -81,12 +75,32 @@ def remember_authority(db, network, sender, current):
         )
 
 
-async def check_receive_address(store: Store, node: TransferNetwork, address: str) -> None:
-    """Require a registered address under strict policy and honor local rollback checks."""
-    network = await node.identity()
-    authority = await current_authority(node, network, address)
-    with store.transaction(write=True) as db:
-        remember_authority(db, network, address, authority)
+def goes_back(prior: AccountAuthority, current: AccountAuthority) -> bool:
+    """Whether an answer about the keys of an account is older than what is known, or differs."""
+    if current.policy["version"] < prior.policy["version"]:
+        return True
+    if prior.record is None:
+        return False
+    if current.record is None or current.record["epoch"] < prior.record["epoch"]:
+        return True
+    return current.record["epoch"] == prior.record["epoch"] and current.record != prior.record
+
+
+def known_authority(db, network: Network, sender: str) -> AccountAuthority | None:
+    row = db.execute(
+        "SELECT data FROM records WHERE namespace='hybrid-authority' AND name=?",
+        (activity_key(network, sender),),
+    ).fetchone()
+    return AccountAuthority.model_validate_json(row[0]) if row else None
+
+
+def trusted_authority(db, plan: Proposal, wallet, answer) -> AccountAuthority | None:
+    """The keys that count for this signature: the latest answer, unless it goes back."""
+    if answer is None and not isinstance(wallet, Wallet):
+        # Nobody answered. What this wallet saw last is the best there is.
+        return known_authority(db, plan.network, plan.sender)
+    remember_authority(db, plan.network, plan.sender, answer)
+    return answer
 
 
 def sign_once(
@@ -100,7 +114,7 @@ def sign_once(
 ) -> Approval:
     if wallet.public_key != plan.sender:
         raise WalletError("wrong_signer", "The signing key does not match the sender.")
-    remember_authority(db, plan.network, plan.sender, authority)
+    authority = trusted_authority(db, plan, wallet, authority)
     row = db.execute(
         "SELECT data FROM records WHERE namespace='signed-nonce' AND name=?", (nonce_key(plan),)
     ).fetchone()
@@ -166,7 +180,8 @@ class Journal:
             ),
         )
         with self.store.transaction(write=True) as db:
-            remember_authority(db, plan.network, plan.sender, authority)
+            if authority is not None or approval.version == LEGACY:
+                remember_authority(db, plan.network, plan.sender, authority)
             db.execute(
                 "INSERT OR IGNORE INTO records VALUES ('activity', ?, ?)",
                 (activity_key(plan.network, approval.tx_hash), entry.model_dump_json()),
@@ -195,7 +210,7 @@ OPEN = ("approved", "pending", "rejected")
 PENDING_SECONDS = 600
 
 
-def open_activity(store: Store, network: Network, address: str | None) -> list[Activity]:
+def open_activity(store: Store, network: Network, senders: set[str] | None) -> list[Activity]:
     """Transactions without a receipt, the newest first."""
     entries = sorted(
         store.entries("activity", Activity), key=lambda item: item.timestamp, reverse=True
@@ -203,14 +218,18 @@ def open_activity(store: Store, network: Network, address: str | None) -> list[A
     return [
         row
         for row in entries
-        if row.network == network and address in (None, row.sender) and row.status in OPEN
+        if row.network == network and by_sender(row, senders) and row.status in OPEN
     ]
 
 
-async def refresh_activity(node, store: Store, address: str | None = None) -> None:
+def by_sender(row: Activity, senders: set[str] | None) -> bool:
+    return senders is None or row.sender in senders
+
+
+async def refresh_activity(node, store: Store, senders: set[str] | None = None) -> None:
     network = await node.identity()
     journal = Journal(store)
-    for row in open_activity(store, network, address)[:50]:
+    for row in open_activity(store, network, senders)[:50]:
         if result := await node.lookup(row.tx_hash):
             journal.update(network, result)
 
@@ -246,7 +265,7 @@ async def require_settled(
     Whoever repeats a command after a lost answer would pay twice. So the `same` call that turns
     out to be completed stays in the way until its receipt has been looked up."""
     journal = Journal(store)
-    for row in open_activity(store, network, sender):
+    for row in open_activity(store, network, {sender}):
         waiting = row.status == "pending" and now() - row.timestamp < PENDING_SECONDS
         if not waiting and not same(row):
             continue

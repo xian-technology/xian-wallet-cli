@@ -11,6 +11,7 @@ from typing import Annotated
 
 import typer
 
+from .addresses import address_here
 from .domain import WalletError
 from .profiles import NetworkProfile
 from .vault import AccountBackup, secret_file
@@ -67,7 +68,9 @@ def pair(
     if entry.account.kind == "watch":
         raise WalletError("watch_only", "Choose a signing account for WalletConnect.")
     profile = output.store.read("network", network, NetworkProfile)
-    verified = asyncio.run(Rpc(profile.url, expected=profile.network).identity())
+    node = Rpc(profile.url, expected=profile.network)
+    verified = asyncio.run(node.identity())
+    address = asyncio.run(address_here(output.store, node, entry))
     directory = bridge_home(output.store)
     executable = shutil.which("xian-wallet")
     if not shutil.which("node") or not executable or not (directory / "node_modules").is_dir():
@@ -93,7 +96,7 @@ def pair(
                 network,
                 verified.chain_id,
                 account,
-                entry.account.address,
+                address,
                 temporary.name,
             ],
             cwd=directory,

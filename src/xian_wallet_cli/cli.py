@@ -18,13 +18,13 @@ from xian_py.wallet import Wallet
 
 from . import staking_cli, upgrade_cli  # noqa: F401  (adds account upgrade)
 from .accounts_cli import PasswordFile, accounts, password_for, receive
-from .activity import Activity, Journal, refresh_activity, reserve_signing
+from .activity import Activity, Journal, by_sender, refresh_activity, reserve_signing
 from .agent_cli import agent, grants, inbox
 from .chain import (
     Finality,
     Rpc,
     now,
-    signing_fee_limit,
+    signing_state,
     submit_transfer,
 )
 from .chain_apps import dex, message, nft
@@ -46,7 +46,15 @@ from .names import names
 from .payments import payments
 from .presentation import ReviewApp, preview_data, render_preview, visible
 from .private_cli import Fingerprint, private
-from .profiles import Token, contacts, networks, resolve_address, resolve_rpc, tokens
+from .profiles import (
+    Token,
+    contacts,
+    networks,
+    own_addresses,
+    resolve_address,
+    resolve_rpc,
+    tokens,
+)
 from .proposals import prepare_call, prepare_payload, prepare_transfer
 from .review_facts import facts_now, needs_person
 from .shielded import Authorize, ReviewOnly, shielded
@@ -179,7 +187,7 @@ def generate(
     ctx: typer.Context,
     out: Annotated[Path, typer.Option(help="New private-key file, created with mode 0600.")],
 ) -> None:
-    """Create a dedicated Ed25519 account."""
+    """Create an Ed25519 key file, for networks without strict accounts."""
     wallet = Wallet()
     write_new(out, wallet.private_key + "\n")
     ctx.obj.emit({"address": wallet.public_key, "key_file": str(out)})
@@ -375,17 +383,13 @@ def approve(
                 "Hybrid signing requires an active backup and independent authority file.",
             )
         wallet = unlock_active(active_backup, password_for(ctx, password_file))
+    elif trusted is not None and account is None:
+        raise WalletError("wrong_signer", "An authority file needs --account or --active-backup.")
     else:
-        if trusted is not None:
-            raise WalletError(
-                "wrong_signer", "A registered authority requires a hybrid active backup."
-            )
-        wallet = choose_signer(ctx, account, key_file, password_file)
-    fee_limit = asyncio.run(signing_fee_limit(output.node, plan))
-    proof = reserve_signing(
-        output.store, plan, wallet, replaces=replaces, authority=trusted, fee_limit=fee_limit
-    )
-    Journal(output.store).record(plan, proof, trusted)
+        wallet = choose_signer(ctx, plan, account, key_file, password_file)
+    state = asyncio.run(signing_state(output.node, plan, trusted))
+    proof = reserve_signing(output.store, plan, wallet, replaces=replaces, **state)
+    Journal(output.store).record(plan, proof, state["authority"])
     write_new(out, proof.model_dump_json(indent=2) + "\n")
     output.emit(
         {"proposal_id": proof.proposal_id, "tx_hash": proof.tx_hash, "approval_file": str(out)}
@@ -431,13 +435,15 @@ def unlock_active(active_backup: Path, password: str):
         raise WalletError("invalid_backup", "Unable to unlock the hybrid active backup.") from exc
 
 
-def choose_signer(ctx, account: str | None, key_file: Path | None, password_file: Path | None):
+def choose_signer(
+    ctx, plan: Proposal, account: str | None, key_file: Path | None, password_file: Path | None
+):
     if (account is None) == (key_file is None):
         raise WalletError("signer_required", "Choose one signing account or key file.")
     if key_file is not None:
         return read_key(key_file)
     backup = ctx.obj.store.read("account", account, AccountBackup)
-    return backup.unlock(password_for(ctx, password_file))
+    return backup.signer(password_for(ctx, password_file), plan.network.chain_id, plan.sender)
 
 
 @app.command()
@@ -581,13 +587,13 @@ def activity(
 ) -> None:
     """List your device's transactions. Filter private XIAN with --private."""
     output: Output = ctx.obj
-    address = resolve_address(ctx, account) if account else None
+    senders = own_addresses(ctx, account) if account else None
     if refresh:
-        asyncio.run(refresh_activity(output.node(), output.store, address))
+        asyncio.run(refresh_activity(output.node(), output.store, senders))
     if only_private:
         from .private_cli import private_activity, show_device_activity
 
-        history = private_activity(output.store, asyncio.run(output.node().identity()), address)
+        history = private_activity(output.store, asyncio.run(output.node().identity()), senders)
         if output.as_json:
             output.emit({"activity": history})
         else:
@@ -595,7 +601,7 @@ def activity(
         return
     rows = output.store.entries("activity", Activity)
     rows = sorted(rows, key=lambda row: row.timestamp, reverse=True)
-    output.emit({"activity": [row.model_dump() for row in rows if address in (None, row.sender)]})
+    output.emit({"activity": [row.model_dump() for row in rows if by_sender(row, senders)]})
 
 
 @app.command()

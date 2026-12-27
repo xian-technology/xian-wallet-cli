@@ -8,9 +8,18 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Added
 
+- `account create` makes an account that is free and works at once on every network,
+  also on those with strict accounts. The first payment needs no preparation. The
+  recovery phrase gives the same address in the browser and mobile wallets.
+- `account restore` and `account search` find older addresses and used accounts of a
+  recovery phrase.
 - `account upgrade` moves an old address to new keys on a network that lists it. It
-  accepts an old private key or recovery phrase and can be stopped and repeated
-  at any point.
+  accepts an account of the wallet, an old private key or a recovery phrase and can be
+  stopped and repeated at any point.
+- New keys can live in the vault: `account upgrade NAME` puts them there, and
+  `account add-keys` takes them from a file. The inbox, Telegram, grants, WalletConnect
+  and x402 then work with these accounts on strict networks.
+- `network add --strict-accounts` records that a network requires new accounts.
 - `private prepare-spending` adds the second piece that a private payment needs,
   and `private status` says when it is needed.
 - `staking` lists the validators, shows your stake and rewards, and prepares
@@ -30,6 +39,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Changed
 
+- Commands show the address that an account has on the selected network. It is `null`
+  with a `note` while the network was never reached, or if nobody could use an address
+  there. `account list` asks the network as well.
 - Every command that prepares a transaction refuses to repeat one whose answer was
   lost: `earlier_transaction_open` while the outcome is unknown, at most for ten
   minutes, and `earlier_transaction_completed` until its receipt has been read.

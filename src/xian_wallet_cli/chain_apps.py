@@ -12,6 +12,7 @@ from pydantic import TypeAdapter
 from xian_py.wallet import verify_msg
 
 from .accounts_cli import PasswordFile, password_for
+from .addresses import address_here
 from .domain import Address, Contract, WalletError, exact_amount
 from .files import write_new
 from .permissions import decimal_text, units
@@ -280,17 +281,22 @@ def sign(
     """Review and sign with Xian's chain/account-bound message envelope."""
     network = asyncio.run(ctx.obj.node().identity())
     entry = ctx.obj.store.read("account", account, AccountBackup)
+    address = asyncio.run(address_here(ctx.obj.store, ctx.obj.node(), entry))
+    if address != entry.account.address or entry.keys_for(network.chain_id, address):
+        raise WalletError(
+            "message_unavailable", "This kind of account can't sign messages, only transactions."
+        )
     value = load_message(path)
     details = {
         "chain_id": network.chain_id,
-        "account": entry.account.address,
+        "account": address,
         "message_sha256": hashlib.sha256(value.encode()).hexdigest(),
     }
     owner_review(
         ctx, {**details, "message": json.dumps(value, ensure_ascii=True)}, yes, "Sign this message?"
     )
     wallet = entry.unlock(password_for(ctx, password_file))
-    payload = message_payload(network.chain_id, entry.account.address, value)
+    payload = message_payload(network.chain_id, address, value)
     signature = wallet.sign_msg(payload)
     signed = {**details, "signature": signature}
     write_new(out, json.dumps(signed, indent=2) + "\n")

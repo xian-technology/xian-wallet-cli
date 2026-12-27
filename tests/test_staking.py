@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from conftest import OldNetwork
 from textual.widgets import OptionList, Static
 from typer.testing import CliRunner
 from xian_py.exception import XianException
@@ -68,7 +69,7 @@ def unbond(number, **change):
     }
 
 
-class Chain:
+class Chain(OldNetwork):
     """A node with the staking contract. It answers one simulation at a time, like a real one."""
 
     def __init__(self, validators=(), stakes=None, unbonds=(), **change):
@@ -1055,10 +1056,7 @@ def test_the_accounts_tab_reminds_of_stake_that_is_free(wallet):
     async def balance(_address):
         return "1"
 
-    async def state(*_keys):
-        return None
-
-    wallet.chain.balance, wallet.chain.state = balance, state
+    wallet.chain.balance = balance
     wallet.chain.unbonds = [unbond(4), unbond(5, unlock_at="2999-01-01 00:00:00")]
     reminder = "5.5 XIAN are free. You took this stake out. Move it to your wallet in Staking."
 

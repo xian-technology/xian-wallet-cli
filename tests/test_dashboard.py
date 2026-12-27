@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from conftest import OldNetwork
 from textual.widgets import OptionList, Static
 
 from xian_wallet_cli.dashboard import WalletApp
@@ -15,7 +16,7 @@ def test_dashboard_checks_watch_only_account_before_showing_address(tmp_path, st
     account = Account(name="watch-test", address="a" * 64, kind="watch")
     store.add("account", account.name, AccountBackup(account=account))
 
-    class Node:
+    class Node(OldNetwork):
         async def identity(self):
             return Network(chain_id="local", first_block_hash="A" * 64)
 
@@ -43,11 +44,8 @@ def test_dashboard_checks_watch_only_account_before_showing_address(tmp_path, st
             await pilot.pause()
             detail = app.query_one("#account-detail", Static)
             assert "12.5 XIAN" in detail.render().plain
-            if strict:
-                assert account.address not in detail.render().plain
-                assert "registered hybrid" in detail.render().plain
-            else:
-                assert account.address in detail.render().plain
+            assert account.address in detail.render().plain
+            assert ("has not seen this address" in detail.render().plain) == strict
 
     asyncio.run(verify())
 
@@ -89,7 +87,7 @@ def test_dashboard_inbox_signs_the_selected_proposal(tmp_path, pool_allowance):
             kwargs={"to": NATIVE_POOL, "amount": {"__fixed__": "0.125"}},
         )
 
-    class Node:
+    class Node(OldNetwork):
         async def identity(self):
             return draft.network
 

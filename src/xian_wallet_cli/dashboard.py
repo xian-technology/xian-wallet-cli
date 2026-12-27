@@ -11,10 +11,12 @@ from textual.widgets import Button, Footer, Input, Label, OptionList, Static, Ta
 from textual.widgets.option_list import Option
 from xian_py.exception import XianException
 
-from .activity import Activity, Journal, check_receive_address
-from .chain import now, signing_fee_limit
+from .activity import Activity
+from .addresses import address_here, look
+from .agent_cli import signed_decision
+from .chain import now
 from .domain import WalletError
-from .permissions import Request, decide
+from .permissions import Request
 from .presentation import address_qr, primary_detail, rows, visible
 from .private_cli import WORKFLOWS
 from .registry import primary_name
@@ -78,12 +80,9 @@ class InboxReview(ModalScreen[bool]):
 
     def sign(self, password: str) -> None:
         try:
-            wallet = self.account.unlock(password)
-            plan = self.item.proposal
-            fee_limit = asyncio.run(signing_fee_limit(self.app.node_factory, plan))
-            result = decide(self.store, plan.proposal_id, wallet, fee_limit=fee_limit)
-            if result.approval:
-                Journal(self.store).record(result.proposal, result.approval)
+            result = signed_decision(
+                self.store, self.app.node_factory, self.item.proposal, self.account, password
+            )
         except (WalletError, OSError) as error:
             self.app.call_from_thread(self.show_sign_error, str(error))
         else:
@@ -175,13 +174,16 @@ class WalletApp(App):
     @on(OptionList.OptionSelected, "#staking-accounts")
     @work(exclusive=True, group="staking")
     async def show_stake(self, event: OptionList.OptionSelected) -> None:
-        account = self.accounts[event.option_id].account
+        entry = self.accounts[event.option_id]
+        account = entry.account
         detail = self.query_one("#staking-detail", Static)
         actions = self.query_one("#staking-actions", OptionList).clear_options()
         self.staking_choices = []
         detail.update(Text(f"{account.name} · Loading your stake…"))
         try:
-            overview, received = await read_stake(self.node_factory(), account.address)
+            node = self.node_factory()
+            address = await address_here(self.store, node, entry)
+            overview, received = await read_stake(node, address)
         except (WalletError, XianException, OSError) as error:
             detail.update(Text(f"Your stake could not be loaded. {visible(error)}"))
             return
@@ -221,26 +223,33 @@ class WalletApp(App):
     @on(OptionList.OptionSelected, "#accounts")
     @work(exclusive=True)
     async def show_account(self, event: OptionList.OptionSelected) -> None:
-        account = self.accounts[event.option_id].account
+        entry = self.accounts[event.option_id]
+        account = entry.account
         detail = self.query_one("#account-detail", Static)
         detail.update(Text(f"{account.name} · Checking receive address…"))
         try:
-            await check_receive_address(self.store, self.node_factory(), account.address)
+            row = (await look(self.store, self.node_factory(), [entry])).row(entry)
         except WalletError as error:
-            receive = visible(error)
-        except XianException, OSError, ValueError:
-            receive = "Receive address unavailable. Check your selected node."
-        else:
-            receive = f"{account.address}\n{address_qr(account.address)}"
+            detail.update(Text(f"{account.name}\n{visible(error)}", overflow="fold"))
+            return
+        address, note = row["address"], row.get("note")
+        if address is None:
+            detail.update(Text(f"{account.name}\n{note}", overflow="fold"))
+            return
+        receive = f"{address}\n{address_qr(address)}"
+        if note:
+            receive = f"{note}\n{receive}"
+        if other := row.get("other_address"):
+            receive += f"\nOther address of this account\n{other}"
         try:
-            amount = await self.node_factory().balance(account.address)
+            amount = await self.node_factory().balance(address)
         except WalletError, XianException, OSError:
             balance = "RPC balance unavailable"
         else:
             balance = f"{amount} XIAN"
-        name = await shown_name(self.node_factory, account.address)
+        name = await shown_name(self.node_factory, address)
         try:
-            free = await read_free_stake(self.node_factory(), account.address)
+            free = await read_free_stake(self.node_factory(), address)
         except WalletError, XianException, OSError:
             free = "0"
         if free != "0":
@@ -258,7 +267,7 @@ class WalletApp(App):
             self.notify("This proposal is no longer awaiting approval.")
             return
         for account in self.accounts.values():
-            if account.account.address == item.proposal.sender and account.account.kind != "watch":
+            if account.signs_for(item.proposal.sender):
                 facts = await read_facts(self.node_factory, item.proposal)
                 self.push_screen(InboxReview(self.store, item, account, facts), self.refresh_inbox)
                 return
