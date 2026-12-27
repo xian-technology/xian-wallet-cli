@@ -35,6 +35,35 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --locked
 
+      - name: Check lint and formatting
+        run: |
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+
+      # The wallet needs changes of xian-py that are not on PyPI yet. Remove these
+      # three steps, and --no-sync below, once the released version has them.
+      - name: Checkout xian-py
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: xian-technology/xian-py
+          ref: 207e5e5da67bfc33dbc1ba9c53107dd6852fdd91
+          path: siblings/xian-py
+          persist-credentials: false
+
+      - name: Checkout xian-contracting
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: xian-technology/xian-contracting
+          ref: 2afc8fb86e8d731e6b9f41fdb27116b7b552f142
+          path: siblings/xian-contracting
+          persist-credentials: false
+
+      - name: Install both from source
+        run: |
+          uv pip install --no-deps siblings/xian-py \
+            siblings/xian-contracting/packages/xian-accounts \
+            siblings/xian-contracting/packages/xian-runtime-types
+
       - name: Audit WalletConnect npm dependencies
         working-directory: src/xian_wallet_cli/walletconnect
         run: |
@@ -47,15 +76,10 @@ jobs:
           npm --prefix "$RUNNER_TEMP/matrict-sdk" audit --include=dev --audit-level=info
           echo "$RUNNER_TEMP/matrict-sdk/node_modules/.bin" >> "$GITHUB_PATH"
 
-      - name: Check lint and formatting
-        run: |
-          uv run --locked ruff check
-          uv run --locked ruff format --check
-
       - name: Run Python tests
         env:
           XIAN_REQUIRE_MATRICT_ENGINE: "1"
-        run: uv run --locked pytest
+        run: uv run --no-sync pytest
 
       - name: Run WalletConnect tests
         run: node --test tests/walletconnect.test.mjs
