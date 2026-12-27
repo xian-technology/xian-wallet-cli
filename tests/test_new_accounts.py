@@ -20,7 +20,15 @@ from xian_wallet_cli import agent_cli, cli
 from xian_wallet_cli.addresses import find_accounts
 from xian_wallet_cli.chain import Finality
 from xian_wallet_cli.dashboard import WalletApp
-from xian_wallet_cli.domain import Approval, Network, WalletError, read_proposal, verify_approval
+from xian_wallet_cli.domain import (
+    AccountAuthority,
+    Approval,
+    Network,
+    WalletError,
+    active_signer_for,
+    read_proposal,
+    verify_approval,
+)
 from xian_wallet_cli.permissions import Request, enqueue
 from xian_wallet_cli.state import Store
 from xian_wallet_cli.vault import AccountBackup
@@ -240,6 +248,19 @@ def test_the_approval_binds_the_keys_of_the_first_transaction(wallet):
     forged.write_text(json.dumps({**proof.model_dump(), "proposal_id": other.proposal_id}))
     assert wallet.run("submit", path, "--approval", forged, code=2)
     assert wallet.chain.sent == []
+
+
+def test_keys_of_another_account_or_network_never_sign(wallet):
+    wallet.restore()
+    plan = read_proposal(wallet.prepare())
+    authority = AccountAuthority(network=plan.network, sender=NEW, policy=STRICT, record=None)
+    own = AccountWallet.from_mnemonic(PHRASE)
+    assert active_signer_for(plan, own.on_chain("strict-test"), authority)
+    neighbour = AccountWallet.from_mnemonic(PHRASE, 1).on_chain("strict-test")
+    for signer in (own.on_chain("elsewhere"), neighbour):
+        with pytest.raises(WalletError) as refused:
+            active_signer_for(plan, signer, authority)
+        assert refused.value.code == "authority_mismatch"
 
 
 def test_the_later_form_is_not_taken_for_the_first(wallet):
