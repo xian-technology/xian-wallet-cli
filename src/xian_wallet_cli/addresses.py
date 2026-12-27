@@ -256,17 +256,19 @@ def _learned(known: KnownChain, answer: Answer, entries: list[AccountBackup]) ->
     usable = sorted({*known.usable, *answer.usable})
     shown = dict(known.shown)
     for entry in entries:
-        account = entry.account
         # An address that was shown once stays the one to show.
-        if account.kind == "watch" or shown.get(account.address) is not None:
-            continue
-        works = account.address in answer.usable or entry.keys_for(answer.chain_id, account.address)
-        if works or not known.strict:
-            shown[account.address] = account.address
-        else:
-            old = account.address if account.address in usable else None
-            shown[account.address] = account.new_address or old
+        if entry.account.kind != "watch" and shown.get(entry.account.address) is None:
+            shown[entry.account.address] = _first_choice(entry, answer, known.strict, usable)
     return known.model_copy(update={"usable": usable, "shown": shown})
+
+
+def _first_choice(
+    entry: AccountBackup, answer: Answer, strict: bool, usable: list[str]
+) -> str | None:
+    old = entry.account.address
+    if not strict or old in answer.usable or entry.keys_for(answer.chain_id, old):
+        return old
+    return entry.account.new_address or (old if old in usable else None)
 
 
 async def address_here(store: Store, node, entry: AccountBackup) -> str:

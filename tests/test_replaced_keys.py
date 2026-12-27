@@ -42,13 +42,40 @@ def upgraded(wallet, monkeypatch):
 
     async def upgrade(_client, old, folder, _password, **_options):
         assert old.public_key == OLD
-        wallet.chain.records[OLD] = draft_for(OLD, folder)
+        if not folder.exists():
+            wallet.chain.records[OLD] = draft_for(OLD, folder)
         return {"status": "completed", "address": OLD, "tx_hash": None}
 
     monkeypatch.setattr(upgrade_cli, "upgrade_account", upgrade)
     result = wallet.make("upgrade", "me", "--yes", "--out", wallet.path / "keys")
     assert result["status"] == "completed"
     return wallet
+
+
+def test_only_a_completed_upgrade_changes_the_account(wallet, monkeypatch):
+    wallet.chain.listed = {OLD}
+    wallet.restore()
+
+    async def upgrade(_client, _old, folder, _password, **_options):
+        draft_for(OLD, folder)
+        return {"status": "pending", "address": OLD, "tx_hash": None}
+
+    monkeypatch.setattr(upgrade_cli, "upgrade_account", upgrade)
+    folder = wallet.path / "keys"
+    wallet.make("upgrade", "me", "--yes", "--out", folder, code=3)
+    assert wallet.approve(wallet.prepare(), code=2)["code"] == "upgrade_required"
+    assert not (folder / "authority.json").exists()
+    for extra in (("--key-file", wallet.path / "phrase"), ("--address", OLD)):
+        refused = wallet.make("upgrade", "me", "--yes", "--out", folder, *extra, code=2)
+        assert refused["code"] == "invalid_options"
+
+
+def test_an_upgrade_that_is_repeated_keeps_its_files(upgraded):
+    saved = upgraded.path / "keys/authority.json"
+    text = saved.read_text()
+    assert json.loads(text)["record"] == upgraded.chain.records[OLD]
+    assert upgraded.make("upgrade", "me", "--yes", "--out", saved.parent)["status"] == "completed"
+    assert saved.read_text() == text
 
 
 def test_an_upgraded_account_sends_from_the_vault(upgraded):
@@ -96,6 +123,8 @@ def test_keys_from_a_file_come_into_the_vault(wallet):
     assert wallet.make(*other, code=2)["code"] == "wrong_backup"
     wallet.chain = Chain(name="other-test")
     assert wallet.run("receive", "saved", code=2)["code"] == "no_address_here"
+    wallet.chain.records[OLD] = draft_for(OLD, folder)
+    assert wallet.make(*add, code=2)["code"] == "network_mismatch"
 
 
 def test_the_phrase_replaces_its_own_keys(wallet):
@@ -116,6 +145,47 @@ def test_the_phrase_replaces_its_own_keys(wallet):
     assert wallet.approve(wallet.prepare(), code=2)["code"] == "keys_replaced"
     wallet.make("add-keys", "me", "--active-backup", folder / "active.json")
     assert wallet.send(amount="4")["status"] == "completed"
+
+
+def test_only_a_real_key_change_of_this_account_is_relayed(wallet):
+    wallet.restore()
+    wallet.send()
+    authority, folder = wallet.path / "authority.json", wallet.path / "next"
+    wallet.run("account", "export-authority", "me", "--out", authority)
+    change = ("--authority", authority, "--nonce", "1", "--out", folder)
+    wallet.make("create", "other")
+    refused = wallet.make("change-keys", "rotate", "--account", "other", *change, code=2)
+    assert refused["code"] == "wrong_signer"
+    wallet.make("change-keys", "rotate", "--account", "me", *change)
+    transition = folder / "transition.json"
+    document = json.loads(transition.read_text())
+    # Neither field is signed, so only these checks stand in the way.
+    metadata, forged = document["metadata"], wallet.path / "forged.json"
+    for changed in (
+        {**metadata, "tx_format": "xian_account_v3"},
+        {**metadata, "auth": {**metadata["auth"], "scheme": "xian_account_opening_v1"}},
+    ):
+        forged.write_text(json.dumps({**document, "metadata": changed}))
+        submit = ("account", "submit-transition", forged, "--address", NEW)
+        assert wallet.run(*submit, code=2)["code"] == "invalid_transition"
+    for address, records, code in (
+        (OLD, wallet.chain.records, "invalid_transition"),
+        (NEW, {}, "missing_authority"),
+    ):
+        wallet.chain.records = records
+        submit = ("account", "submit-transition", transition, "--address", address)
+        assert wallet.run(*submit, code=2)["code"] == code
+    assert len(wallet.chain.sent) == 1
+
+
+def test_only_the_keys_for_daily_use_come_into_the_vault(wallet):
+    draft = MasterAccountTransitionDraft("strict-test", OLD, 0, policy_version=2)
+    wallet.chain.records[OLD] = draft.active["record"]
+    recovery = wallet.path / "recovery.json"
+    recovery.write_text(draft.export_backup("recovery", PASSWORD))
+    recovery.chmod(0o600)
+    refused = wallet.make("add-keys", "saved", "--active-backup", recovery, code=2)
+    assert refused["code"] == "invalid_backup"
 
 
 def test_an_old_key_never_signs_on_a_strict_network(wallet):

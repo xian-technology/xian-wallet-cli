@@ -90,7 +90,7 @@ def upgrade(
         typer.echo(describe(plan), err=True)
         return typer.confirm("Have you copied the file, and send the upgrade now?", err=True)
 
-    if name is not None and (key_file or address):
+    if name and (key_file or address):
         raise WalletError("invalid_options", "Choose an account name or --key-file.")
     entry = ctx.obj.store.read("account", name, AccountBackup) if name else None
     try:
@@ -100,8 +100,7 @@ def upgrade(
                 ctx, password_file, confirm=not out.exists(), wallet="New backup"
             )
         else:
-            password = password_for(ctx, password_file)
-            address = entry.account.address
+            password, address = password_for(ctx, password_file), entry.account.address
             wallets = {address: entry.unlock(password)}
         result = asyncio.run(run_upgrade(ctx, wallets, out, password, address, confirm, wait))
     except UpgradeError as exc:
