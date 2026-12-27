@@ -115,6 +115,9 @@ class Output:
         raise typer.Exit(2)
 
 
+TOKENS_PER_PAGE = 200
+
+
 class WalletGroup(typer.core.TyperGroup):
     def invoke(self, ctx):
         try:
@@ -500,21 +503,60 @@ def create_call(
 
 @app.command()
 def portfolio(ctx: typer.Context, address: str) -> None:
-    """Read balances for the native and watched assets on the selected network."""
+    """Read the balances of XIAN and your tokens, and find tokens you never added."""
     output: Output = ctx.obj
     address = resolve_address(ctx, address)
     node = output.node()
 
-    async def balances():
+    async def read():
         network = await node.identity()
         watched = [t for t in output.store.entries("token", Token) if t.network == network]
         assets = {"currency": "XIAN", **{item.contract: item.name for item in watched}}
-        return [
+        balances = [
             {"contract": contract, "asset": name, "amount": await node.balance(address, contract)}
             for contract, name in assets.items()
         ]
+        return balances, await found_tokens(node, address, set(assets))
 
-    output.emit({"address": address, "balances": asyncio.run(balances())})
+    balances, found = asyncio.run(read())
+    if output.as_json:
+        output.emit({"address": address, "balances": balances, "found": found})
+        return
+    lines = [address, *(f"{row['asset']}  {row['amount']}" for row in balances)]
+    if found is None:
+        lines.append("This node keeps no history, so it can't tell about tokens you never added.")
+    elif found:
+        lines += [
+            "",
+            "Found on this address, but never added:",
+            *(f"{row['asset']} ({row['contract']})  {row['amount']}" for row in found),
+            "Anyone can send a token with any name. Add only those you expect: "
+            "token watch NAME CONTRACT.",
+        ]
+    typer.echo("\n".join(map(visible, lines)))
+
+
+async def found_tokens(node, address: str, listed: set[str]) -> list[dict] | None:
+    """The other tokens of an address, None if the node keeps no history."""
+    found, offset = {}, 0
+    try:
+        async with node.client as client:
+            while True:
+                page = await client.get_token_balances(
+                    address, limit=TOKENS_PER_PAGE, offset=offset
+                )
+                for item in page.items:
+                    if item.contract not in listed:
+                        found[item.contract] = {
+                            "contract": item.contract,
+                            "asset": item.symbol or item.contract,
+                            "amount": item.balance,
+                        }
+                offset += len(page.items)
+                if not page.items or offset >= page.total:
+                    return list(found.values())
+    except XianException:
+        return None
 
 
 @app.command()

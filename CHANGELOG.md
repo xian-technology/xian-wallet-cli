@@ -20,6 +20,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   address, and reviews show the name the recipient has chosen for itself.
 - `names` finds, lists, registers and renews names and chooses the one an account is
   shown with.
+- `portfolio` also finds tokens on the address that were never added, on a node that
+  keeps a history.
 
 ### Changed
 
