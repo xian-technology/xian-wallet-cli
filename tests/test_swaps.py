@@ -1,6 +1,7 @@
 """Swaps over several pools and with tokens that take a fee of their own."""
 
 import json
+from datetime import UTC, datetime
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ from xian_py.wallet import Wallet
 from xian_runtime_types.decimal import ContractingDecimal
 
 from xian_wallet_cli import cli
+from xian_wallet_cli.chain_apps import minimum_output
 from xian_wallet_cli.domain import Network, WalletError
 from xian_wallet_cli.state import Store
 
@@ -300,3 +302,25 @@ def test_no_route_visits_a_token_twice():
     pools = [Pool(1, XIAN, A), Pool(2, XIAN, B), Pool(3, A, B), Pool(4, B, C)]
     found = [route.path for route in routes_between(pools, XIAN, B)]
     assert found == [[2], [1, 3]]
+
+
+def test_the_swap_runs_out_with_its_proposal(wallet):
+    wallet.use(Node(*LINE))
+    _, plan, _ = wallet.prepare(XIAN, A)
+    deadline = datetime(*plan["kwargs"]["deadline"]["__time__"], tzinfo=UTC).timestamp()
+    assert abs(deadline - plan["expires_at"]) <= 2
+
+
+def test_refuses_a_swap_without_a_minimum():
+    with pytest.raises(WalletError, match="positive minimum"):
+        minimum_output("1", 10_000)
+
+
+def test_ranks_with_the_formula_of_the_pools():
+    from xian_wallet_cli.permissions import units
+    from xian_wallet_cli.routes import Pool, Route, expected_output
+
+    route = Route((Pool(1, XIAN, A),), (XIAN, A))
+    reserves = {("pairs", 1, "reserve0"): 100, ("pairs", 1, "reserve1"): 300}
+    # 100 more into a pool of 100 brings half of the other side.
+    assert expected_output(route, reserves, units("100"), 0) == units("150")
