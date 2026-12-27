@@ -5,7 +5,8 @@ import asyncio
 from xian_py.exception import XianException
 
 from .domain import Proposal, WalletError
-from .staking import read_amount
+from .registry import REGISTRY, primary_name, read_offer
+from .staking import days_text, read_amount, xian
 
 type Facts = dict[str, str]
 
@@ -25,6 +26,20 @@ PAYOUT_CALLS = {
         "Your vote counts against this payout. It is cancelled once enough validators have done "
         "this, and you can't take it back.",
     ),
+}
+
+ACCOUNT_NAME = "Registered name"
+# A name is an extra. Nobody waits for it.
+NAME_SECONDS = 3
+# What each call does, and whether it costs the price of a name.
+NAME_CALLS = {
+    "mint_name": ("Register a name", True),
+    "renew_name": ("Renew a name", True),
+    "set_primary_name": ("Use a name for this account", False),
+}
+PRICE_UNREADABLE = {
+    "Warning": "The wallet couldn't read the price from the network. The registry takes it from "
+    "the allowance you gave it."
 }
 
 
@@ -68,19 +83,48 @@ def payout_facts(record: dict) -> Facts:
     return facts
 
 
+def name_review(plan: Proposal, facts: Facts | None) -> tuple[str, str, list[tuple[str, str]]]:
+    title, paid = NAME_CALLS[plan.payload["function"]]
+    details = (facts or PRICE_UNREADABLE).items() if paid else []
+    return title, str(plan.payload["kwargs"].get("name")), list(details)
+
+
 async def read_facts(node_factory, plan: Proposal) -> Facts:
-    """Empty when there is nothing to add or the node gave no answer: the review says which."""
-    number = payout_number(plan) if needs_person(plan) else None
-    if number is None:
-        return {}
-    try:
-        node = node_factory()
-        # Another network can have a payout with the same number.
-        if await node.identity() != plan.network:
-            return {}
-        return payout_facts(await node.state(TREASURY, "payouts", number))
-    except WalletError, XianException, OSError, LookupError, TypeError, ValueError:
-        return {}
+    """Without what the node doesn't answer: the review says that it is missing."""
+    facts = {}
+    for read in fact_readers(plan):
+        try:
+            async with asyncio.timeout(NAME_SECONDS if read is account_name else None):
+                node = node_factory()
+                # Another network can have a payout with the same number.
+                if await node.identity() == plan.network:
+                    facts |= await read(node, plan)
+        except WalletError, XianException, OSError, LookupError, TypeError, ValueError:
+            pass
+    return facts
+
+
+def fact_readers(plan: Proposal) -> list:
+    call = plan.payload
+    if needs_person(plan):
+        return [] if payout_number(plan) is None else [read_payout]
+    if call["contract"] == REGISTRY and NAME_CALLS.get(call["function"], ("", False))[1]:
+        return [price_facts]
+    return [account_name] if call["kwargs"].get("to") else []
+
+
+async def read_payout(node, plan: Proposal) -> Facts:
+    return payout_facts(await node.state(TREASURY, "payouts", payout_number(plan)))
+
+
+async def price_facts(node, plan: Proposal) -> Facts:
+    offer = await read_offer(node, plan.sender)
+    return {"Price": f"{xian(offer.price)} for {days_text(offer.days)}"} if offer else {}
+
+
+async def account_name(node, plan: Proposal) -> Facts:
+    name = await primary_name(node, plan.payload["kwargs"]["to"])
+    return {ACCOUNT_NAME: name} if name else {}
 
 
 def facts_now(node_factory, plan: Proposal) -> Facts:

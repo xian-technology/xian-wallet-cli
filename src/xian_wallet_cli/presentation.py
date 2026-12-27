@@ -25,7 +25,15 @@ from .domain import (
     require_simulatable,
     xian_value,
 )
-from .review_facts import Facts, needs_person, payout_review
+from .registry import REGISTRY
+from .review_facts import (
+    ACCOUNT_NAME,
+    NAME_CALLS,
+    Facts,
+    name_review,
+    needs_person,
+    payout_review,
+)
 
 ACCENT = "#adff2f"
 
@@ -60,6 +68,8 @@ def reviewed_action(plan: Proposal, facts: Facts | None = None) -> Reviewed:
         return "Review transfer", f"{plan.amount} XIAN", [("To", plan.recipient)]
     if isinstance(plan, PrivatePlan):
         return reviewed_private(plan)
+    if plan.contract == REGISTRY and plan.function in NAME_CALLS:
+        return name_review(plan, facts)
     require_simulatable(plan.contract, plan.function, plan.kwargs)
     args = plan.payload["kwargs"]
     if plan.contract == "con_dex" and plan.function == "swapExactTokenForToken":
@@ -207,6 +217,8 @@ def rows(plan: Proposal, facts: Facts | None = None) -> list[tuple[str, str]]:
         ("Expires", expiry_text(plan)),
     ]
     _, _, details = reviewed_action(plan, facts)
+    if facts and ACCOUNT_NAME in facts:
+        details = [*details, (ACCOUNT_NAME, visible(facts[ACCOUNT_NAME]))]
     if isinstance(plan, (Plan, PrivatePlan)):
         return [*details, *scope]
     arguments = json.dumps(plan.payload["kwargs"], ensure_ascii=True, indent=2)

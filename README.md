@@ -115,7 +115,9 @@ xian-wallet submit proposal.json --approval approval.json
   returned `next_offset` to keep scanning.
 - `call CONTRACT FUNCTION --args ARGS.json` simulates a read-only call, and
   `prepare-call` prepares a write. Fractional values use `{"__fixed__":"1.25"}`.
-- `staking`, `dex`, `nft`, `message`, `x402`, `private` and `walletconnect` have their own
+- `--to @alice` pays the account that has the registered name `alice`. The proposal
+  holds its full address, and every review shows it.
+- `staking`, `names`, `dex`, `nft`, `message`, `x402`, `private` and `walletconnect` have their own
   sections in the [wallet guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md).
 
 After an interruption, use `receipt TX_HASH` or submit the same proposal and

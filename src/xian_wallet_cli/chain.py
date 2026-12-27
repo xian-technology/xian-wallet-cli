@@ -249,6 +249,10 @@ class Rpc:
         }
 
     async def has_function(self, contract: str, function: str) -> bool:
+        return function in await self.functions(contract)
+
+    async def functions(self, contract: str) -> set[str]:
+        """What a contract offers, empty if there is none."""
         async with self.client as client:
             data = await abci_query_async(
                 self.url, f"/contract_methods/{contract}", session=client.session
@@ -256,7 +260,7 @@ class Rpc:
         value = data["result"]["response"]["value"]
         # The node sends one zero byte for a contract that does not exist.
         found = json.loads(base64.b64decode(value or "").strip(b"\0") or "{}")
-        return any(method["name"] == function for method in found.get("methods", []))
+        return {method["name"] for method in found.get("methods", [])}
 
     async def nonce(self, sender: str) -> int:
         async with self.client as client:
@@ -316,6 +320,26 @@ class Rpc:
             except TransportError, TxTimeoutError, TxNotFoundError:
                 return None
         return confirmed_receipt(tx_hash, receipt)
+
+
+EVENTS_PER_PAGE, MAX_EVENT_PAGES = 1_000, 20
+
+
+async def matching_events(client, contract: str, event: str, filters: dict) -> tuple[list, bool]:
+    """The indexed events, the oldest first, and whether these are all of them."""
+    events, after = [], 0
+    try:
+        for _ in range(MAX_EVENT_PAGES):
+            page = await client.event_page(
+                contract, event, filters=filters, limit=EVENTS_PER_PAGE, after_id=after
+            )
+            events += page.items
+            if not page.full:
+                return events, True
+            after = page.scanned_id
+    except XianException:
+        pass
+    return events, False
 
 
 def fee_policy_fields(pairs):

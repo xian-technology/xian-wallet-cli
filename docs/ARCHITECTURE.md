@@ -37,6 +37,10 @@ hash and competes for the same nonce.
 `proposals.py` makes every public proposal. It asks the journal whether the same
 call may have happened already before it reads the nonce and simulates.
 
+`review_facts.py` reads what a proposal can't prove from the approver's own node: the
+payout behind a treasury vote, the price of a name and the name of a recipient.
+Nothing of it comes from the proposal file. `registry.py` asks the name registry.
+
 `agent_cli.py` exposes request and approval exchange over a Unix socket.
 The owner configures authentication and authorizes the action through a
 terminal inbox, the Telegram bridge or a preauthorized transfer grant.

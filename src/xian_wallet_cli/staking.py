@@ -16,13 +16,13 @@ from xian_py.exception import XianException
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 from xian_runtime_types.encoding import decode_wire_numbers
 
+from .chain import matching_events
 from .domain import Address, Document, WalletError, exact_amount
 from .permissions import decimal_text, units
 
 STAKING = "validators"
 VALIDATORS_PER_PAGE = 25
 READS_AT_A_TIME = 8
-EVENTS_PER_PAGE, MAX_EVENT_PAGES = 1_000, 20
 MAX_NAME_LENGTH = 32
 SHOWN_DECIMALS = 8
 UNIT = units("1")
@@ -270,27 +270,19 @@ async def free_stake(client, account: str, now: int) -> str:
 
 async def rewards_received(client, account: str) -> str | None:
     """The rewards that reached the account so far. None if this node can't tell."""
-    amounts, after = [], 0
+    events, complete = await matching_events(
+        client, STAKING, "DelegatorRewardClaimed", {"delegator": account}
+    )
+    if not complete:
+        return None
     try:
-        for _ in range(MAX_EVENT_PAGES):
-            page = await client.event_page(
-                STAKING,
-                "DelegatorRewardClaimed",
-                filters={"delegator": account},
-                limit=EVENTS_PER_PAGE,
-                after_id=after,
-            )
-            amounts += [
-                read_amount((event.data or {}).get("amount"))
-                for event in page.items
-                if (event.data_indexed or {}).get("recipient") == account
-            ]
-            if not page.full:
-                return total(amounts)
-            after = page.scanned_id
-    except XianException, WalletError:
-        pass
-    return None
+        return total(
+            read_amount((event.data or {}).get("amount"))
+            for event in events
+            if (event.data_indexed or {}).get("recipient") == account
+        )
+    except WalletError:
+        return None
 
 
 def parse_terms(policy: dict) -> Terms:
@@ -570,8 +562,8 @@ def days_text(days: int) -> str:
     return "1 day" if days == 1 else f"{days} days"
 
 
-def date_text(moment: int) -> str:
-    return f"{datetime.fromtimestamp(moment, UTC):%Y-%m-%d %H:%M} UTC"
+def date_text(moment: int, form: str = "%Y-%m-%d %H:%M UTC") -> str:
+    return datetime.fromtimestamp(moment, UTC).strftime(form)
 
 
 def leaving_text(entry: Leaving, now: int) -> str:

@@ -42,6 +42,7 @@ from .domain import (
     read_proposal,
 )
 from .files import load_document, read_key, read_private_text, write_new
+from .names import names
 from .payments import payments
 from .presentation import ReviewApp, preview_data, render_preview, visible
 from .private_cli import Fingerprint, private
@@ -95,6 +96,10 @@ class Output:
         else:
             render_preview(Console(), plan, facts)
 
+    def note(self, text: str) -> None:
+        if not self.as_json:
+            typer.echo(text)
+
     def finality(self, result: Finality) -> None:
         self.emit(result.model_dump(mode="json", exclude_none=True))
         if result.status != "completed":
@@ -144,6 +149,7 @@ app.add_typer(dex, name="dex")
 app.add_typer(nft, name="nft")
 app.add_typer(message, name="message")
 app.add_typer(payments, name="x402")
+app.add_typer(names, name="names")
 app.add_typer(private, name="private")
 app.add_typer(shielded, name="shielded")
 app.add_typer(staking_cli.stakes, name="staking")

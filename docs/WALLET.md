@@ -273,6 +273,35 @@ In `xian-wallet ui`, open **Staking**, select an account and choose a step. The
 terminal then asks for the amount and the proposal file. The **Accounts** tab
 says when stake you took out is free.
 
+## Names
+
+A registered name stands for an account. Write it with `@` wherever a command takes
+an address: `prepare --from primary --to @alice --amount 5 --out plan.json`. The
+wallet asks your node for the account, says which one it is and puts its full
+address into the proposal. A later change of the name does not change the
+proposal. Without `@`, a word means one of your contacts, so a mistyped contact
+never pays a stranger who has registered that word. Reviews also show the name that
+the recipient has chosen for itself, read from the node of whoever approves.
+
+```sh
+xian-wallet names find alice --from primary      # free or taken, price and period
+xian-wallet names register alice --from primary --out step1.json
+xian-wallet names show primary                   # your names and how long you have them
+xian-wallet names use alice --from primary --out use.json
+xian-wallet names renew alice --from primary --out renew1.json
+```
+
+Registering and renewing take two proposals: an allowance for exactly the price,
+then the same command again with a new `--out` file. `operation` says which one it
+is: `allow`, `register` or `renew`. If the price rises in between, nothing is taken,
+and the command prepares a new allowance. `names use` chooses the name that others
+see for your account.
+
+A new period starts with the block after it. Until then, `expires` is `null` and
+changes are refused with `name_starts_soon`. A node without a complete index can't
+list all names. `complete` is then `false`, and `names find NAME --from ACCOUNT`
+adds a name of yours to the list. Pictures are set in the browser and mobile wallets.
+
 ## Message signing and WalletConnect
 
 `message sign MESSAGE_FILE --account ACCOUNT --out signature.json` displays

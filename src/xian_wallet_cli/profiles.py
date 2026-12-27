@@ -7,6 +7,7 @@ from pydantic import TypeAdapter
 
 from .chain import Rpc, rpc_url
 from .domain import Address, Contract, Document, Network, WalletError
+from .registry import named_account, xian_name
 from .vault import AccountBackup, Name
 
 LOCAL_RPC = "http://127.0.0.1:26657"
@@ -42,11 +43,29 @@ def resolve_address(
             "A private invoice belongs in a file. Use send --private-wallet WALLET "
             "--to INVOICE_FILE.",
         )
+    if value.startswith("@"):
+        import asyncio
+
+        address = asyncio.run(named_account(ctx.obj.node(), value[1:]))
+        ctx.obj.note(f"{value[1:].strip().lower()} stands for {address}.")
+        return address
     if len(value) == 64:
         return TypeAdapter(Address).validate_python(value.lower())
     if source == "contact":
-        return ctx.obj.store.read("contact", value, Contact).address
+        return find_contact(ctx.obj.store, value).address
     return ctx.obj.store.read("account", value, AccountBackup).account.address
+
+
+def find_contact(store, name: str) -> Contact:
+    try:
+        return store.read("contact", name, Contact)
+    except WalletError as exc:
+        # A mistyped contact must not turn into a stranger who registered that word.
+        if exc.code != "record_not_found" or xian_name(name) is None:
+            raise
+        raise WalletError(
+            exc.code, f"No contact named {name}. For the registered name, write @{name}."
+        ) from exc
 
 
 @networks.command()
@@ -139,6 +158,8 @@ def resolve_rpc(store, explicit_url: str | None, name: str | None, rpc_type=Rpc)
 
 @contacts.command("add")
 def add_contact(ctx: typer.Context, name: str, address: str) -> None:
+    if address.startswith("@"):
+        address = resolve_address(ctx, address)
     entry = Contact(name=name, address=address.lower())
     ctx.obj.store.add("contact", name, entry)
     ctx.obj.emit(entry.model_dump())

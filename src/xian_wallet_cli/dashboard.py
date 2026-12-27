@@ -17,7 +17,8 @@ from .domain import WalletError
 from .permissions import Request, decide
 from .presentation import address_qr, primary_detail, rows, visible
 from .private_cli import WORKFLOWS
-from .review_facts import Facts, read_facts
+from .registry import primary_name
+from .review_facts import NAME_SECONDS, Facts, read_facts
 from .staking import xian
 from .staking_cli import choices, overview_lines, read_free_stake, read_stake
 from .vault import AccountBackup
@@ -91,6 +92,15 @@ class InboxReview(ModalScreen[bool]):
     def show_sign_error(self, error: str) -> None:
         self.set_signing(False)
         self.query_one("#review-error", Static).update(Text(visible(error)))
+
+
+async def shown_name(node_factory, address: str) -> str:
+    try:
+        async with asyncio.timeout(NAME_SECONDS):
+            name = await primary_name(node_factory(), address)
+    except WalletError, XianException, OSError:
+        name = None
+    return f" · @{name}" if name else ""
 
 
 class WalletApp(App):
@@ -228,6 +238,7 @@ class WalletApp(App):
             balance = "RPC balance unavailable"
         else:
             balance = f"{amount} XIAN"
+        name = await shown_name(self.node_factory, account.address)
         try:
             free = await read_free_stake(self.node_factory(), account.address)
         except WalletError, XianException, OSError:
@@ -237,7 +248,7 @@ class WalletApp(App):
                 f"\n{xian(free)} are free. You took this stake out. "
                 "Move it to your wallet in Staking."
             )
-        detail.update(Text(f"{account.name} · {balance}\n{receive}", overflow="fold"))
+        detail.update(Text(f"{account.name}{name} · {balance}\n{receive}", overflow="fold"))
 
     @on(OptionList.OptionSelected, "#inbox")
     @work(exclusive=True, group="inbox")

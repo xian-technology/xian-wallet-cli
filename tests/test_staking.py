@@ -104,6 +104,8 @@ class Chain:
         return self.receipts.get(tx_hash)
 
     async def call(self, contract, function, kwargs):
+        if (contract, function) == ("con_nameservice", "primary_name"):
+            return None
         assert contract == "validators" and not self.busy
         self.busy = True
         await asyncio.sleep(0)

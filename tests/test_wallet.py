@@ -34,6 +34,9 @@ class Localnet:
     async def state(self, contract, variable, *keys):
         return None
 
+    async def call(self, contract, function, kwargs):
+        assert (contract, function) == ("con_nameservice", "primary_name")
+
     async def nonce(self, sender):
         assert sender == SENDER.public_key
         return 3
