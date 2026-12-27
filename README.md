@@ -73,6 +73,7 @@ Each command follows `xian-wallet`:
 | `account add-keys NAME --active-backup FILE` | take new keys from a file into the vault |
 | `account watch NAME ADDRESS` | follow a public address |
 | `account restore-backup FILE` | verify and restore an encrypted backup, also the file of the browser or mobile wallet with all its accounts |
+| `account backup --all --out FILE` | save all accounts in one encrypted file, which the browser and mobile wallets open too |
 | `account export-recovery NAME --out FILE` | write the mnemonic to an owner-only file for offline storage |
 | `account list` | show the addresses of your accounts on the selected network |
 | `account rename OLD NEW` | change the local name; grants go with it |

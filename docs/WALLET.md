@@ -101,6 +101,45 @@ get `active.json` back from the master:
 xian-wallet account restore-active --master rotated/master.json --authority rotated-authority.json --out restored-active.json
 ```
 
+## One backup file for all Xian wallets
+
+The command line, browser and mobile wallets write and read the same encrypted file. An
+account whose keys were changed does not come back from its recovery phrase alone, but it
+does from this file.
+
+```sh
+xian-wallet account backup --all --out my-wallet.json
+xian-wallet account restore-backup my-wallet.json
+```
+
+The wallet asks for the vault password and for the one of the file, which needs at least 12
+characters. In headless mode, `--password-file` stands for both, unless
+`--backup-password-file` names another one for the file.
+
+| | Taken over from a file | Saved in a file |
+| --- | --- | --- |
+| Accounts of the recovery phrase, imported keys, names | yes | yes |
+| Changed keys of accounts | yes | yes |
+| Second recovery phrase | - | only the keys of its accounts; save the phrase itself with `account export-recovery` |
+| Networks | if the first block is known here, otherwise the wallet shows the `network add` command | yes |
+| Tokens | on networks that this wallet has | yes |
+| Watched addresses, contacts, grants | - | no |
+| Private XIAN | no | no, use `account backup --private-wallet` |
+
+The wallet says what it leaves out.
+
+Restoring adds to what is here. An account that is already in the vault stays as it is, and a
+name that is taken gets a number behind it. Changed keys reach such an account only if the
+network in use confirms them, so an old file never replaces newer keys. For a new account the
+wallet tells you if it could not check them. A damaged file or a wrong password changes
+nothing, and a file can make the wallet stricter about a network, but never less strict.
+
+In the other direction it is different: the browser and mobile wallets replace their accounts
+with those of the file, and the password of the file becomes the password of that wallet.
+
+If your accounts have different vault passwords, `backup --all` names the ones that don't
+open. Leave them out with `--without NAME` and save them on their own.
+
 ## Rename or remove an account
 
 `account rename OLD NEW` changes the name on this device and asks for the vault

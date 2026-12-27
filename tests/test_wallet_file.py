@@ -15,8 +15,10 @@ from xian_py.account import AccountWallet
 from xian_py.account_master import account_backup_from_master, create_account_master
 from xian_py.wallet import Wallet
 
+from xian_wallet_cli import wallet_file
 from xian_wallet_cli.addresses import KnownChain, remember_strict
 from xian_wallet_cli.domain import Network, WalletError
+from xian_wallet_cli.permissions import Grant
 from xian_wallet_cli.profiles import NetworkProfile
 from xian_wallet_cli.upgrade_cli import open_active
 from xian_wallet_cli.vault import AccountBackup
@@ -507,7 +509,126 @@ def test_an_import_that_fails_late_leaves_nothing(other, monkeypatch):
     assert state_of(other) == []
 
 
+def test_a_file_of_all_accounts_brings_them_back(other):
+    facts = meet(other, "browser")
+    other.load(FILES / "browser.json")
+    other.run("contact", "add", "bob", BOB)
+    other.run("account", "watch", "eyes", BOB)
+    profile = NetworkProfile(
+        name="home", url="https://node.example",
+        network=Network(chain_id="strict-test", first_block_hash=HASH),
+    )  # fmt: skip
+    other.store.add("network", "home", profile)
+    other.run("token", "watch", "gold", "con_gold")
+    grant = Grant(
+        name="shop", account="Account-1", sender=BOB, network=profile.network, recipient=BOB,
+        contract="currency", tx_limit="1", total_limit="1", max_chi=1, total_chi=1,
+        expires_at=1, token_hash=HASH,
+    )  # fmt: skip
+    other.store.add("grant", "shop", grant)
+    answer, file, path = other.save()
+    assert says(answer, "Grants")
+    # Changed keys of an account are no second account.
+    assert len(answer["accounts"]) == len(file.accounts) == 5
+    assert says(answer, "eyes") and says(answer, "Contacts") and says(answer, "private XIAN")
+    assert [a.newAccountNumber for a in file.accounts if a.newAccountNumber is not None] == [0, 1]
+    assert file.knownChains["strict-test"]["strict"] is True
+    rows = {row["name"]: row["address"] for row in other.run("account", "list")["accounts"]}
+    del rows["eyes"]
+    with other.store.transaction(write=True) as db:
+        db.execute("DELETE FROM records")
+    back = other.load(path)
+    assert {row["name"]: row["address"] for row in back["accounts"]} == rows
+    assert (back["networks"], back["tokens"]) == (["home"], ["gold"])
+    for name in ("Holiday-Fund", "Account-3", "Hybrid-account"):
+        assert other.send(name)["status"] == "completed"
+    assert facts["foreign"] in rows.values()
+
+
+def test_what_is_known_about_networks_goes_along(other):
+    facts = meet(other, "browser")
+    other.load(FILES / "browser.json")
+    remember_strict(other.store, "strict-too")
+    other.chain.policy, other.chain.name = None, "free"
+    other.run("account", "list")
+    known = other.save()[1].knownChains
+    # What the other wallets don't find here, they ask the network.
+    assert known.keys() == {"strict-test", "strict-too"}
+    assert known["strict-too"] == {"strict": True, "old": [], "shown": {}, "searched": False}
+    assert {k: known["strict-test"][k] for k in ("strict", "searched")} == {
+        "strict": True, "searched": False
+    }  # fmt: skip
+    old = {facts["imported"], facts["old"], facts["changed"], facts["foreign"]}
+    assert set(known["strict-test"]["old"]) <= old
+    assert {facts["imported"], facts["old"], facts["foreign"]} <= set(known["strict-test"]["old"])
+    shown = known["strict-test"]["shown"]
+    assert (shown["0"], shown["1"]) == (facts["new"], facts["changed"])
+
+
+def test_a_file_that_does_not_open_again_is_not_written(other, monkeypatch):
+    other.restore()
+    seal = wallet_file.seal_wallet_file
+    monkeypatch.setattr(wallet_file, "seal_wallet_file", lambda value, _pw: seal(value, "x" * 12))
+    assert other.save(code=2)["code"] == "invalid_backup"
+    assert not list(other.path.glob("wallet-*.json"))
+
+
+def test_accounts_of_a_second_phrase_go_along_with_their_keys(other):
+    other.make("create", "first")
+    other.make("derive", "first", "first-1", "--index", 1)
+    other.restore("second")
+    answer, file, path = other.save()
+    assert says(answer, "second", "recovery phrase", "export-recovery")
+    assert file.mnemonic != PHRASE
+    with other.store.transaction(write=True) as db:
+        db.execute("DELETE FROM records")
+    back = other.load(path)
+    # The network learns such keys with the first transaction, so they are as good as current.
+    assert not says(back, "Look for a newer backup")
+    assert NEW in {row["address"] for row in other.run("account", "list")["accounts"]}
+    assert other.send(NEW_NAME)["status"] == "completed"
+    assert other.chain.records.keys() == {NEW}
+
+
 NEW_NAME = "second-new"
+
+
+def test_an_account_with_another_password_is_left_out_only_by_name(other):
+    other.restore()
+    make = ("account", "create", "hers", "--password-file", other.path / "other")
+    other.run(*make)
+    refused = other.save(code=2)
+    assert "hers" in refused["message"] and "--without hers" in refused["message"]
+    assert not list(other.path.glob("wallet-*.json"))
+    answer, file, _path = other.save("--without", "hers")
+    assert answer["accounts"] == ["me"] and says(answer, "hers")
+    assert len(file.accounts) == 1
+    assert other.save("--without", "nobody", code=2)["code"] == "record_not_found"
+
+
+def test_an_account_with_two_names_is_in_the_file_once(other):
+    other.make("create", "me")
+    other.make("derive", "me", "myself", "--index", 0)
+    answer, file, _path = other.save()
+    assert [account.name for account in file.accounts] == ["me"]
+    assert says(answer, "myself", "other name")
+
+
+def test_nothing_to_save_is_an_error(other):
+    other.run("account", "watch", "eyes", BOB)
+    assert other.save(code=2)["code"] == "no_accounts"
+    other.restore()
+    refused = other.make("backup", "me", "--all", "--out", other.path / "x", code=2)
+    assert refused["code"] == "invalid_options"
+    refused = other.make("backup", "me", "--without", "x", "--out", other.path / "x", code=2)
+    assert refused["code"] == "invalid_options"
+
+
+def test_a_short_file_password_is_refused(other):
+    other.restore()
+    (other.path / "file-pw").write_text("short")
+    assert other.save(code=2)["code"] == "weak_password"
+    assert not list(other.path.glob("wallet-*.json"))
 
 
 def test_the_file_of_one_account_still_opens(other):

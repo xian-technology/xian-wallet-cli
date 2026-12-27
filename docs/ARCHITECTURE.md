@@ -29,6 +29,13 @@ Authenticated data binds each secret to its public account, derivation
 index, and backup version. Plaintext recovery stays in owner-only files or
 in memory for the active operation. A watch-only account has no secret.
 
+`wallet_file.py` reads and writes the backup file that all Xian wallets share. The format
+belongs to the browser wallet; `tests/fixtures/wallet-files` holds files that the browser and
+mobile code wrote. `wallet_import.py` plans everything a file changes and then writes it in one
+transaction, so a damaged file changes nothing. What the other wallet knew about a network
+counts only where it is stricter. Changed keys of an account that is already here need the
+confirmation of the node. `wallet_export.py` collects the accounts for a new file.
+
 `activity.py` records transaction hashes, receipts and signing reservations.
 The signer serializes signing by network, address and nonce. Revocable
 grant counters and the exact signing reservation commit in one database

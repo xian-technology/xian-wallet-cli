@@ -252,16 +252,30 @@ def backup(
     private_wallet: Annotated[
         Path | None, typer.Option(help="Copy this encrypted private XIAN wallet.")
     ] = None,
+    all_accounts: Annotated[
+        bool,
+        typer.Option("--all", help="All accounts, in a file that every Xian wallet opens."),
+    ] = False,
+    without: Annotated[
+        list[str] | None, typer.Option(help="With --all: leave out this account.")
+    ] = None,
+    backup_password_file: BackupPasswordFile = None,
+    password_file: PasswordFile = None,
 ) -> None:
-    """Back up a signing account or a private XIAN wallet."""
+    """Back up one account, all of them, or a private XIAN wallet."""
+    if [name is not None, private_wallet is not None, all_accounts].count(True) != 1:
+        raise WalletError("invalid_options", "Enter an account name, --all or --private-wallet.")
+    if all_accounts:
+        return backup_wallet(ctx, out, without or [], backup_password_file, password_file)
+    if without or backup_password_file or password_file:
+        raise WalletError(
+            "invalid_options",
+            "--without and the password files belong to --all. Other files keep their password.",
+        )
     if private_wallet is not None:
-        if name is not None:
-            raise WalletError("invalid_options", "Choose a public account or a private wallet.")
         from .private_cli import backup as private_backup
 
         return private_backup(ctx, private_wallet, out)
-    if name is None:
-        raise WalletError("invalid_options", "Enter an account name or --private-wallet.")
     entry = ctx.obj.store.read("account", name, AccountBackup)
     write_new(out, entry.model_dump_json(indent=2) + "\n")
     ctx.obj.emit({"account": name, "backup_file": str(out)})
@@ -276,6 +290,18 @@ def two_passwords(ctx, password_file, backup_password_file, *, new_file: bool) -
         other = password_for(ctx, backup_password_file, confirm=new_file, wallet="Backup file")
     ctx.obj.note("This can take a few seconds for each account.")
     return password, other
+
+
+def backup_wallet(ctx, out: Path, without, backup_password_file, password_file) -> None:
+    from .wallet_export import wallet_payload
+    from .wallet_file import open_wallet_file, seal_wallet_file
+
+    password, other = two_passwords(ctx, password_file, backup_password_file, new_file=True)
+    payload, answer = wallet_payload(ctx.obj.store, password, without)
+    text = seal_wallet_file(payload, other)
+    open_wallet_file(text, other)
+    write_new(out, text)
+    emit_notes(ctx, {"accounts": answer["accounts"], "backup_file": str(out)}, answer["notes"])
 
 
 def emit_notes(ctx, data: dict, notes: list[str]) -> None:
