@@ -16,6 +16,7 @@ from rich.text import Text
 from xian_py.exception import XianException
 from xian_py.wallet import Wallet
 
+from . import upgrade_cli  # noqa: F401  (adds account upgrade)
 from .accounts_cli import PasswordFile, accounts, password_for, receive
 from .activity import Activity, Journal, refresh_activity, reserve_signing
 from .agent_cli import agent, grants, inbox

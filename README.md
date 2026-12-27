@@ -55,8 +55,8 @@ xian-wallet receive primary --qr
 xian-wallet ui
 ```
 
-This uses a mnemonic account, for networks that permit classical accounts. A
-mnemonic account cannot enroll on a strict network: there, follow
+This uses a mnemonic account, for networks that permit classical accounts. A new
+mnemonic account cannot be used on a strict network: there, follow
 [hybrid account setup](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#hybrid-accounts) before you accept funds, and
 prefund only the registration fee at the address from `account create-hybrid`.
 
@@ -69,6 +69,7 @@ Each command follows `xian-wallet`:
 | `account restore NAME --mnemonic-file FILE --index INDEX` | restore the same address as in the browser and mobile wallets |
 | `account derive SOURCE NAME --index INDEX` | another account from the same recovery phrase |
 | `account import-key NAME --key-file FILE` | import a raw Ed25519 key |
+| `account upgrade --out FOLDER` | move an old address to new keys on a network that lists it; see [the guide](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#move-an-old-address-to-new-keys) |
 | `account watch NAME ADDRESS` | follow a public address |
 | `account restore-backup FILE` | verify and restore an encrypted backup |
 | `account export-recovery NAME --out FILE` | write the mnemonic to an owner-only file for offline storage |

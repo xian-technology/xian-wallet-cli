@@ -90,6 +90,38 @@ an active backup from the current master on the offline machine:
 xian-wallet account restore-active --master rotated/master.json --authority rotated-authority.json --out restored-active.json
 ```
 
+## Move an old address to new keys
+
+A network that takes over balances of an earlier network lists the old addresses.
+Each of them can register new keys once, with the old private key or recovery phrase,
+until the validators close this. The address and its balance stay the same.
+
+```sh
+xian-wallet --network NAME account upgrade --out my-new-keys
+```
+
+The wallet asks for the old key or phrase and for a new password. For a phrase it tries
+the addresses that the browser and mobile wallets and the Python SDK ever made from it.
+If several of them are listed, choose one with `--address` and use a new folder for each.
+
+The command writes the new keys to `my-new-keys/master.json`, encrypted, opens the file
+again and only then asks whether to send. Copy the file to a second place first. The
+upgrade costs what the network has set, and is refused before any file is written if the
+address is not listed or has too little XIAN.
+
+If the command stops at any point, run it again with the same folder. It keeps the
+saved keys and never pays twice. Exit code 3 means that no block confirmed it yet, and 4 that you
+chose not to send. Never delete the folder before the command has said `completed`.
+
+Afterwards `my-new-keys/active.json` and `my-new-keys/authority.json` approve payments
+as [above](#hybrid-accounts):
+
+```sh
+xian-wallet approve proposal.json --active-backup my-new-keys/active.json --authority my-new-keys/authority.json --out approval.json
+```
+
+A program passes `--key-file`, `--password-file` and `--yes`.
+
 ## Automation conventions
 
 Use a wallet home for the trusted signer and a separate one for the agent.

@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Added
 
+- `account upgrade` moves an old address to new keys on a network that lists it. It
+  accepts an old private key or recovery phrase and can be stopped and repeated
+  at any point.
 - `private prepare-spending` adds the second piece that a private payment needs,
   and `private status` says when it is needed.
 
