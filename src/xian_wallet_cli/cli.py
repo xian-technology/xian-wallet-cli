@@ -364,29 +364,9 @@ def approve(
     plan.require_unexpired(now())
     if expected_proposal_id is not None and expected_proposal_id.upper() != plan.proposal_id:
         raise WalletError("proposal_mismatch", "This proposal differs from the expected ID.")
-    if yes and textual:
-        raise WalletError("invalid_options", "Choose either --yes or --textual.")
-    if yes and needs_person(plan):
-        raise WalletError(
-            "person_required",
-            "A payout of the treasury needs a person each time. Approve it without --yes.",
-        )
     if replaces is not None:
         replaces = TypeAdapter(Digest).validate_python(replaces.upper())
-    if not yes:
-        require_terminal(output)
-        if replaces and not typer.confirm(
-            f"The original transaction {replaces} is still relayable. "
-            "Review a competing transaction?"
-        ):
-            raise WalletError("approval_cancelled", "Replacement cancelled.")
-        if textual:
-            accepted = ReviewApp(plan, facts=facts_now(output.node, plan), allow_sign=True).run()
-        else:
-            output.plan(plan)
-            accepted = typer.confirm("Approve and sign this transfer?")
-        if not accepted:
-            raise WalletError("approval_cancelled", "Transfer approval cancelled.")
+    require_acceptance(output, plan, yes, textual, replaces)
     trusted = load_document(authority, AccountAuthority) if authority else None
     if active_backup is not None:
         if account or key_file or trusted is None:
@@ -394,18 +374,7 @@ def approve(
                 "invalid_options",
                 "Hybrid signing requires an active backup and independent authority file.",
             )
-        from .domain import hybrid_sdk
-
-        sdk = hybrid_sdk()
-        data = read_private_text(active_backup, label="active backup", max_bytes=100_000)
-        from cryptography.exceptions import InvalidTag
-
-        try:
-            wallet = sdk.HybridWallet(sdk.decrypt_backup(data, password_for(ctx, password_file)))
-        except (ValueError, InvalidTag) as exc:
-            raise WalletError(
-                "invalid_backup", "Unable to unlock the hybrid active backup."
-            ) from exc
+        wallet = unlock_active(active_backup, password_for(ctx, password_file))
     else:
         if trusted is not None:
             raise WalletError(
@@ -421,6 +390,45 @@ def approve(
     output.emit(
         {"proposal_id": proof.proposal_id, "tx_hash": proof.tx_hash, "approval_file": str(out)}
     )
+
+
+def require_acceptance(
+    output: Output, plan: Proposal, yes: bool, textual: bool, replaces: str | None
+) -> None:
+    if yes and textual:
+        raise WalletError("invalid_options", "Choose either --yes or --textual.")
+    if yes and needs_person(plan):
+        raise WalletError(
+            "person_required",
+            "A payout of the treasury needs a person each time. Approve it without --yes.",
+        )
+    if yes:
+        return
+    require_terminal(output)
+    if replaces and not typer.confirm(
+        f"The original transaction {replaces} is still relayable. Review a competing transaction?"
+    ):
+        raise WalletError("approval_cancelled", "Replacement cancelled.")
+    if textual:
+        accepted = ReviewApp(plan, facts=facts_now(output.node, plan), allow_sign=True).run()
+    else:
+        output.plan(plan)
+        accepted = typer.confirm("Approve and sign this transfer?")
+    if not accepted:
+        raise WalletError("approval_cancelled", "Transfer approval cancelled.")
+
+
+def unlock_active(active_backup: Path, password: str):
+    from cryptography.exceptions import InvalidTag
+
+    from .domain import hybrid_sdk
+
+    sdk = hybrid_sdk()
+    data = read_private_text(active_backup, label="active backup", max_bytes=100_000)
+    try:
+        return sdk.HybridWallet(sdk.decrypt_backup(data, password))
+    except (ValueError, InvalidTag) as exc:
+        raise WalletError("invalid_backup", "Unable to unlock the hybrid active backup.") from exc
 
 
 def choose_signer(ctx, account: str | None, key_file: Path | None, password_file: Path | None):
