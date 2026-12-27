@@ -90,6 +90,18 @@ an active backup from the current master on the offline machine:
 xian-wallet account restore-active --master rotated/master.json --authority rotated-authority.json --out restored-active.json
 ```
 
+## Rename or remove an account
+
+`account rename OLD NEW` changes the name on this device and asks for the vault
+password, because the name is sealed together with the key. Grants of the account go
+with it. Older backups keep working and restore the old name.
+
+`account remove NAME --backup FILE` first unlocks the backup and compares its
+address, then removes the account and its grants. A backup can have another password
+than the vault. Without a tested backup the command stops with `backup_required`.
+If you really want to lose the account, use `--without-backup ADDRESS` with its full
+address. The record of what was sent stays on the device.
+
 ## Move an old address to new keys
 
 A network that takes over balances of an earlier network lists the old addresses.

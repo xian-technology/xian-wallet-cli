@@ -11,6 +11,7 @@ from rich.console import Console
 from .activity import check_receive_address, remember_authority
 from .domain import AccountAuthority, WalletError, hybrid_sdk
 from .files import load_document, write_new
+from .permissions import replace_account
 from .presentation import address_qr
 from .vault import Account, AccountBackup, new_mnemonic, seal_account, secret_file
 
@@ -105,6 +106,67 @@ def list_accounts(ctx: typer.Context) -> None:
     """List local account names and public addresses."""
     rows = ctx.obj.store.entries("account", AccountBackup)
     ctx.obj.emit({"accounts": [entry.account.model_dump() for entry in rows]})
+
+
+@accounts.command()
+def rename(
+    ctx: typer.Context, name: str, new_name: str, password_file: PasswordFile = None
+) -> None:
+    """Give an account another name on this device. Its grants go with it."""
+    entry = ctx.obj.store.read("account", name, AccountBackup)
+    account = Account.model_validate({**entry.account.model_dump(), "name": new_name})
+    if account.kind == "watch":
+        renamed = AccountBackup(account=account)
+    else:
+        # The name is sealed together with the secret, so the account is sealed again.
+        password = password_for(ctx, password_file)
+        secret = entry.secret_text(password)
+        renamed = seal_account(new_name, account.kind, secret, password, index=account.index)
+    replace_account(ctx.obj.store, entry, renamed)
+    ctx.obj.emit(renamed.account.model_dump())
+
+
+@accounts.command()
+def remove(
+    ctx: typer.Context,
+    name: str,
+    backup: Annotated[
+        Path | None, typer.Option(help="Backup file of this account. It is tested first.")
+    ] = None,
+    password_file: Annotated[
+        Path | None, typer.Option(help="Owner-only file with the password of the backup.")
+    ] = None,
+    without_backup: Annotated[
+        str | None,
+        typer.Option(metavar="ADDRESS", help="Lose the account for good: its full address."),
+    ] = None,
+) -> None:
+    """Remove an account and its grants from this device, after testing its backup."""
+    entry = ctx.obj.store.read("account", name, AccountBackup)
+    if entry.account.kind != "watch":
+        require_copy(ctx, entry.account, backup, password_file, without_backup)
+    replace_account(ctx.obj.store, entry, None)
+    ctx.obj.emit({"removed": name, "address": entry.account.address})
+
+
+def require_copy(ctx, account: Account, backup, password_file, without_backup) -> None:
+    if (backup is None) == (without_backup is None):
+        if backup is not None:
+            raise WalletError("invalid_options", "Choose either --backup or --without-backup.")
+        raise WalletError(
+            "backup_required",
+            "This device may hold the only copy of the account. Test your backup with "
+            "--backup FILE. To lose the account for good, repeat the command with "
+            "--without-backup and its full address.",
+        )
+    if backup is None:
+        if without_backup != account.address:
+            raise WalletError("wrong_address", "This is not the full address of the account.")
+        return
+    copy = load_document(backup, AccountBackup)
+    if copy.account.address != account.address:
+        raise WalletError("wrong_backup", "This is the backup of another account.")
+    copy.unlock(password_for(ctx, password_file, wallet="Backup"))
 
 
 @accounts.command()

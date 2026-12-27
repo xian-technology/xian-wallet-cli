@@ -12,8 +12,8 @@ from xian_py.wallet import Wallet
 from .activity import sign_once
 from .chain import now
 from .domain import Address, Approval, Contract, Digest, Document, Network, Proposal, WalletError
-from .state import Store
-from .vault import Name
+from .state import Store, insert_record
+from .vault import AccountBackup, Name
 
 
 class Request(Document):
@@ -51,6 +51,27 @@ def enqueue(store: Store, proposal: Proposal) -> Request:
             "SELECT data FROM records WHERE namespace='request' AND name=?", (proposal.proposal_id,)
         ).fetchone()
     return Request.model_validate_json(row[0])
+
+
+def replace_account(store: Store, entry: AccountBackup, new: AccountBackup | None) -> None:
+    """Rename an account together with what it allows, or remove both."""
+    old = entry.account
+    with store.transaction(write=True) as db:
+        if not db.execute(
+            "DELETE FROM records WHERE namespace='account' AND name=? AND data=?",
+            (old.name, entry.model_dump_json()),
+        ).rowcount:
+            raise WalletError("account_changed", "The account changed meanwhile. Try again.")
+        if new is not None:
+            insert_record(db, "account", new.account.name, new)
+        for (data,) in db.execute("SELECT data FROM records WHERE namespace='grant'").fetchall():
+            grant = Grant.model_validate_json(data)
+            if grant.account != old.name:
+                continue
+            db.execute("DELETE FROM records WHERE namespace='grant' AND name=?", (grant.name,))
+            if new is not None:
+                moved = grant.model_copy(update={"account": new.account.name})
+                insert_record(db, "grant", grant.name, moved)
 
 
 def decide(store: Store, proposal_id: str, wallet: Wallet | None, *, fee_limit=None) -> Request:

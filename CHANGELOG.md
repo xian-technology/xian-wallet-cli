@@ -22,6 +22,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   shown with.
 - `portfolio` also finds tokens on the address that were never added, on a node that
   keeps a history.
+- `account rename` and `account remove`. An account with a key is only removed after
+  its backup file has been tested, or with `--without-backup` and its full address.
 
 ### Changed
 

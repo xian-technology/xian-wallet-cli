@@ -65,16 +65,8 @@ class Store:
         return [model.model_validate_json(row[0]) for row in rows]
 
     def add(self, namespace: str, name: str, value: Document) -> None:
-        try:
-            with self.transaction(write=True) as db:
-                db.execute(
-                    "INSERT INTO records VALUES (?, ?, ?)",
-                    (namespace, name, value.model_dump_json()),
-                )
-        except sqlite3.IntegrityError as exc:
-            raise WalletError(
-                "duplicate_name", f"A {namespace} named {name} already exists."
-            ) from exc
+        with self.transaction(write=True) as db:
+            insert_record(db, namespace, name, value)
 
     def remove(self, namespace: str, name: str) -> None:
         with self.transaction(write=True) as db:
@@ -82,3 +74,12 @@ class Store:
                 "DELETE FROM records WHERE namespace=? AND name=?", (namespace, name)
             ).rowcount:
                 raise WalletError("record_not_found", f"No {namespace} named {name}.")
+
+
+def insert_record(db: sqlite3.Connection, namespace: str, name: str, value: Document) -> None:
+    try:
+        db.execute(
+            "INSERT INTO records VALUES (?, ?, ?)", (namespace, name, value.model_dump_json())
+        )
+    except sqlite3.IntegrityError as exc:
+        raise WalletError("duplicate_name", f"A {namespace} named {name} already exists.") from exc

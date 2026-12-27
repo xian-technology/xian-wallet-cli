@@ -74,6 +74,8 @@ Each command follows `xian-wallet`:
 | `account restore-backup FILE` | verify and restore an encrypted backup |
 | `account export-recovery NAME --out FILE` | write the mnemonic to an owner-only file for offline storage |
 | `account list` | show local addresses, offline |
+| `account rename OLD NEW` | change the local name; grants go with it |
+| `account remove NAME --backup FILE` | test the backup, then remove the account and its grants from this device |
 
 `receive NAME` and the Accounts tab check the selected, synced node before they show
 an address or QR code. Strict networks need a registered hybrid account. Confirm
