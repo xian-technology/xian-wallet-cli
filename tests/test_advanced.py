@@ -140,3 +140,38 @@ def test_x402_checks_the_selected_token_before_reading_its_nonce():
     plain = offer.model_copy(update={"asset": "con_plain"})
     with pytest.raises(WalletError, match="XSC-002"):
         asyncio.run(payment_nonce(Node(), plain))
+
+
+@pytest.mark.parametrize("answer", ["dropped", "too large", "HTTP 500", "paid"])
+def test_x402_payment_with_a_lost_answer_is_not_called_failed(monkeypatch, answer):
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+    from yarl import URL
+
+    from xian_wallet_cli import payments
+
+    monkeypatch.setattr(payments, "MAX_RESOURCE_BYTES", 100)
+    received = []
+
+    async def resource(request):
+        received.append(request.headers["PAYMENT-SIGNATURE"])
+        if answer == "dropped":
+            request.transport.close()
+        status = 500 if answer == "HTTP 500" else 200
+        return web.Response(status=status, text="x" * (101 if answer == "too large" else 100))
+
+    async def submit():
+        app = web.Application()
+        app.router.add_get("/report", resource)
+        async with TestServer(app) as server:
+            return await payments.pay(URL(str(server.make_url("/report"))), "signed permit")
+
+    if answer == "paid":
+        status, _, body = asyncio.run(submit())
+        assert (status, body) == (200, b"x" * 100)
+    else:
+        with pytest.raises(WalletError, match="may have gone through.*same approval") as error:
+            asyncio.run(submit())
+        assert error.value.code == "payment_unconfirmed"
+    # The HTTP client may repeat a dropped GET; the same permit runs only once.
+    assert set(received) == {"signed permit"}

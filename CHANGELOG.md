@@ -25,6 +25,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 - An approved x402 payment that was never submitted no longer blocks later x402
   payments with that token. A new one can be approved once it has expired.
+- `x402 submit` says that a payment may have gone through when the answer is lost
+  or too large. It said only that the resource could not be read, so a new
+  payment could be approved for something already paid.
 - A node that stops answering after a transaction was sent leaves it `pending`
   with its hash. Some failures ended in an error without the hash, which looked
   as if nothing had been sent.

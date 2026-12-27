@@ -203,7 +203,8 @@ Use the registered payer's encrypted active backup. Approval checks token
 support and reads the current account epoch and that token's permit nonce
 from the node.
 The agent runs `x402 submit offer.json payment.json --out response.data`.
-The same signed payment ID can be retried if the resource response is lost.
+If the answer is lost, the payment may still have gone through and the error is
+`payment_unconfirmed`. Submit the same approval file again: it cannot pay twice.
 This flow uses GET resources and the SDK's Xian x402 v2 exact profile.
 
 ## Private XIAN

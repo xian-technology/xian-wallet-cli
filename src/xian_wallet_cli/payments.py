@@ -44,6 +44,7 @@ from .files import load_document, write_new, write_new_bytes
 from .hybrid_transitions import credential
 from .profiles import resolve_address
 
+MAX_RESOURCE_BYTES = 16 * 1024 * 1024
 payments = typer.Typer(no_args_is_help=True, help="Approve and relay exact x402 GET payments.")
 
 
@@ -120,6 +121,24 @@ async def read_response(url: URL, *, headers=None, max_bytes: int) -> tuple[int,
                 return response.status, response.headers, bytes(data)
     except (ClientError, TimeoutError) as exc:
         raise WalletError("resource_unavailable", "Could not read the x402 resource.") from exc
+
+
+async def pay(url: URL, signature: str) -> tuple[int, dict, bytes]:
+    """Once the server has the permit it can settle it, so no failure means unpaid."""
+    try:
+        status, headers, body = await read_response(
+            url, headers={PAYMENT_SIGNATURE_HEADER: signature}, max_bytes=MAX_RESOURCE_BYTES
+        )
+        problem = None if 200 <= status < 300 else f"The server answered HTTP {status}."
+    except WalletError as exc:
+        problem = str(exc)
+    if problem:
+        raise WalletError(
+            "payment_unconfirmed",
+            f"{problem} The payment may have gone through. Submit the same approval file "
+            "again before you approve a new payment.",
+        )
+    return status, headers, body
 
 
 @payments.command("quote")
@@ -287,17 +306,7 @@ def submit(
         raise WalletError("invalid_payment", checked.error or "The payment payer does not match.")
     if approved.payment_id != "pay_" + offer.offer_id.lower()[:32]:
         raise WalletError("invalid_payment", "The signed payment ID does not match the offer.")
-    status, headers, body = asyncio.run(
-        read_response(
-            url,
-            headers={PAYMENT_SIGNATURE_HEADER: approved.to_header()},
-            max_bytes=16 * 1024 * 1024,
-        )
-    )
-    if not 200 <= status < 300:
-        raise WalletError(
-            "payment_unconfirmed", f"HTTP {status}. Retry the same signed payment ID."
-        )
+    status, headers, body = asyncio.run(pay(url, approved.to_header()))
     write_new_bytes(out, body)
     ctx.obj.emit(
         {
