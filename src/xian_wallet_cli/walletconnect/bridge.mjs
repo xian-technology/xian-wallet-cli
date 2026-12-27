@@ -19,7 +19,7 @@ const kit = await WalletKit.init({
   metadata: {
     name: "Xian Wallet CLI",
     description: "Xian terminal wallet",
-    url: "https://xian.org",
+    url: "https://xian.technology",
     icons: [],
   },
 });
