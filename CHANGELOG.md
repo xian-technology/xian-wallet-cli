@@ -24,6 +24,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   keeps a history.
 - `account rename` and `account remove`. An account with a key is only removed after
   its backup file has been tested, or with `--without-backup` and its full address.
+- `dex` swaps over up to three pools and with tokens that take a fee of their own. It
+  chooses the route that brings the most, and reviews show the route and the token
+  that comes out. `dex quote` returns `path` and `route` instead of `pair`.
 
 ### Changed
 

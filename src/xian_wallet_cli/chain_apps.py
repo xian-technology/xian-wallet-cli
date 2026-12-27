@@ -17,14 +17,16 @@ from .files import write_new
 from .permissions import decimal_text, units
 from .profiles import resolve_address
 from .proposals import prepare_call
+from .routes import ROUTER, best_route
+from .staking import read_amount
 from .vault import AccountBackup
 
-dex = typer.Typer(no_args_is_help=True, help="Quote and prepare bounded single-pair DEX swaps.")
+dex = typer.Typer(no_args_is_help=True, help="Quote and prepare swaps with a minimum output.")
 nft = typer.Typer(no_args_is_help=True, help="Inspect and transfer XSC-0005 NFTs.")
 message = typer.Typer(no_args_is_help=True, help="Sign or verify a chain-bound Xian message.")
 
-ROUTER = "con_dex"
-PAIRS = "con_pairs"
+# Every swap of the router counts what arrived, so it fits tokens with a fee of their own.
+SWAP = "swapExactTokensForTokens"
 
 
 def save_proposal(ctx, plan, out):
@@ -38,32 +40,58 @@ async def swap_quote(node, token_in, token_out, amount, sender):
     if token_in == token_out:
         raise WalletError("invalid_pair", "Use two different token contracts.")
     amount = exact_amount(amount)
-    pair = await node.call(PAIRS, "pairFor", {"tokenA": token_in, "tokenB": token_out})
-    if not isinstance(pair, int) or isinstance(pair, bool) or pair <= 0:
-        raise WalletError("pair_not_found", "No DEX pair exists for these tokens.")
-    for contract in (token_in, token_out):
-        if await node.state(ROUTER, "fee_on_transfer_tokens", contract):
-            raise WalletError(
-                "unsupported_pair", "This swap flow requires standard transfer tokens."
-            )
+    await node.identity()
+    fee = await node.call(ROUTER, "getTradeFeeBps", {"account": sender})
+    async with node.client as client:
+        route = await best_route(client, token_in, token_out, amount, int(read_amount(fee)))
+    if route is None:
+        raise WalletError(
+            "pair_not_found", f"The DEX has no way from {token_in} to {token_out} for this amount."
+        )
     quote = await node.call(
         ROUTER,
         "getAmountsOut",
-        {"amountIn": {"__fixed__": amount}, "src": token_in, "path": [pair]},
+        {"amountIn": {"__fixed__": amount}, "src": token_in, "path": route.path},
         sender=sender,
     )
-    actual_in, amount_out = map(str, quote)
+    actual_in, amount_out = str(quote[0]), str(quote[-1])
     if units(actual_in) != units(amount):
         raise WalletError(
             "token_precision", f"The input token normalizes this amount to {actual_in}."
         )
     return {
-        "pair": pair,
+        "path": route.path,
+        "route": list(route.tokens),
         "token_in": token_in,
         "token_out": token_out,
         "amount_in": amount,
         "quoted_output": exact_amount(amount_out),
+        "fee_tokens": list(route.fee_tokens),
+        "includes_token_fees": not route.fee_tokens,
     }
+
+
+def swap_arguments(quoted: dict, minimum: str, recipient: str, expires_in: int) -> dict:
+    deadline = datetime.fromtimestamp(datetime.now(UTC).timestamp() + expires_in, UTC)
+    return {
+        "amountIn": {"__fixed__": quoted["amount_in"]},
+        "amountOutMin": {"__fixed__": minimum},
+        "path": quoted["path"],
+        "src": quoted["token_in"],
+        "to": recipient,
+        "deadline": {"__time__": [*deadline.timetuple()[:6], 0]},
+    }
+
+
+async def after_token_fees(node, quoted: dict, sender: str) -> dict:
+    """The same quote with what arrives after the fees that a token takes itself.
+
+    Every token has its own rules, so the node tries the swap. That needs the allowance."""
+    if quoted["includes_token_fees"]:
+        return quoted
+    args = swap_arguments(quoted, "0", sender, 300)
+    received = await node.call(ROUTER, SWAP, args, sender=sender)
+    return {**quoted, "quoted_output": str(received), "includes_token_fees": True}
 
 
 def minimum_output(quoted: str, slippage_bps: int) -> str:
@@ -81,10 +109,21 @@ def quote(
     amount: str,
     sender: Annotated[str, typer.Option("--from")],
 ) -> None:
-    """Quote an exact-input direct swap for a specific account."""
+    """Quote the best route over at most three pools for a specific account."""
     address = resolve_address(ctx, sender)
-    result = asyncio.run(swap_quote(ctx.obj.node(), token_in, token_out, amount, address))
-    ctx.obj.emit(result)
+    node = ctx.obj.node()
+
+    async def read():
+        quoted = await swap_quote(node, token_in, token_out, amount, address)
+        try:
+            return await after_token_fees(node, quoted, address)
+        except WalletError as exc:
+            # Without the allowance only the output before these fees is known.
+            if exc.code != "simulation_failed":
+                raise
+            return quoted
+
+    ctx.obj.emit(asyncio.run(read()))
 
 
 @dex.command("prepare")
@@ -99,7 +138,7 @@ def prepare_swap(
     out: Annotated[Path, typer.Option()],
     expires_in: Annotated[int, typer.Option(min=30, max=900)] = 300,
 ) -> None:
-    """Prepare a direct swap after its exact allowance is on-chain."""
+    """Prepare a swap over the best route after its exact allowance is on-chain."""
     node = ctx.obj.node()
     address = resolve_address(ctx, sender)
     recipient_address = resolve_address(ctx, recipient, "contact")
@@ -112,28 +151,11 @@ def prepare_swap(
                 "allowance_required",
                 f"Approve {quoted['amount_in']} {token_in} for {ROUTER} first.",
             )
+        quoted = await after_token_fees(node, quoted, address)
         bound = minimum_output(quoted["quoted_output"], slippage_bps)
-        deadline = datetime.fromtimestamp(datetime.now(UTC).timestamp() + expires_in, UTC)
-        args = {
-            "amountIn": {"__fixed__": quoted["amount_in"]},
-            "amountOutMin": {"__fixed__": bound},
-            "pair": quoted["pair"],
-            "src": token_in,
-            "to": recipient_address,
-            "deadline": {
-                "__time__": [
-                    deadline.year,
-                    deadline.month,
-                    deadline.day,
-                    deadline.hour,
-                    deadline.minute,
-                    deadline.second,
-                    0,
-                ]
-            },
-        }
+        args = swap_arguments(quoted, bound, recipient_address, expires_in)
         return await prepare_call(
-            node, ctx.obj.store, address, ROUTER, "swapExactTokenForToken", args, None, expires_in
+            node, ctx.obj.store, address, ROUTER, SWAP, args, None, expires_in
         )
 
     save_proposal(ctx, asyncio.run(draft()), out)

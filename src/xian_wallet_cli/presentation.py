@@ -29,11 +29,13 @@ from .registry import REGISTRY
 from .review_facts import (
     ACCOUNT_NAME,
     NAME_CALLS,
+    TOKEN_UNREADABLE,
     Facts,
     name_review,
     needs_person,
     payout_review,
 )
+from .routes import is_swap
 
 ACCENT = "#adff2f"
 
@@ -72,16 +74,8 @@ def reviewed_action(plan: Proposal, facts: Facts | None = None) -> Reviewed:
         return name_review(plan, facts)
     require_simulatable(plan.contract, plan.function, plan.kwargs)
     args = plan.payload["kwargs"]
-    if plan.contract == "con_dex" and plan.function == "swapExactTokenForToken":
-        return (
-            "Review swap",
-            f"{wire_amount(args.get('amountIn'))} {visible(args.get('src'))}",
-            [
-                ("Minimum received", wire_amount(args.get("amountOutMin"))),
-                ("Recipient", visible(args.get("to"))),
-                ("Pair", visible(args.get("pair"))),
-            ],
-        )
+    if is_swap(plan.contract, plan.function):
+        return swap_review(plan, facts)
     if plan.contract == "validators":
         found = reviewed_staking(plan.function, args)
     else:
@@ -159,6 +153,21 @@ def reviewed_staking(function: str, args: dict) -> Reviewed | None:
             number = visible(args["unbond_id"])
             return "Review move to wallet", f"Taken out stake, number {number}", []
     return None
+
+
+def swap_review(plan: CallPlan, facts: Facts | None) -> Reviewed:
+    args = plan.payload["kwargs"]
+    known = facts or {}
+    minimum = wire_amount(args.get("amountOutMin"))
+    return (
+        "Review swap",
+        f"{wire_amount(args.get('amountIn'))} {visible(args.get('src'))}",
+        [
+            ("Minimum received", f"{minimum} {known.get('Token', '')}".strip()),
+            ("Recipient", visible(args.get("to"))),
+            ("Route", known["Route"]) if "Route" in known else ("Warning", TOKEN_UNREADABLE),
+        ],
+    )
 
 
 def wire_amount(value) -> str:

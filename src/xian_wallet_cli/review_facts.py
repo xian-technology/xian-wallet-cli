@@ -2,10 +2,12 @@
 
 import asyncio
 
+from pydantic import TypeAdapter
 from xian_py.exception import XianException
 
-from .domain import Proposal, WalletError
+from .domain import Contract, Proposal, WalletError
 from .registry import REGISTRY, primary_name, read_offer
+from .routes import PAIRS, SIDES, is_swap
 from .staking import days_text, read_amount, xian
 
 type Facts = dict[str, str]
@@ -41,6 +43,11 @@ PRICE_UNREADABLE = {
     "Warning": "The wallet couldn't read the price from the network. The registry takes it from "
     "the allowance you gave it."
 }
+
+
+TOKEN_UNREADABLE = (
+    "The wallet couldn't read which token this swap buys. Decline it if you don't know that."
+)
 
 
 def needs_person(plan: Proposal) -> bool:
@@ -110,7 +117,22 @@ def fact_readers(plan: Proposal) -> list:
         return [] if payout_number(plan) is None else [read_payout]
     if call["contract"] == REGISTRY and NAME_CALLS.get(call["function"], ("", False))[1]:
         return [price_facts]
-    return [account_name] if call["kwargs"].get("to") else []
+    swap = is_swap(call["contract"], call["function"])
+    return [
+        *([swap_facts] if swap else []),
+        *([account_name] if call["kwargs"].get("to") else []),
+    ]
+
+
+async def swap_facts(node, plan: Proposal) -> Facts:
+    """A proposal names pools by number. Only the chain knows which token comes out."""
+    args = plan.payload["kwargs"]
+    tokens = [args["src"]]
+    for number in args["path"] if "path" in args else [args["pair"]]:
+        sides = [await node.state(PAIRS, "pairs", number, side) for side in SIDES]
+        sides.remove(tokens[-1])
+        tokens.append(TypeAdapter(Contract).validate_python(sides[0]))
+    return {"Token": tokens[-1], "Route": " > ".join(tokens)}
 
 
 async def read_payout(node, plan: Proposal) -> Facts:

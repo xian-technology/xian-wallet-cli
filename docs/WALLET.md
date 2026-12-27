@@ -230,14 +230,21 @@ and only one can consume the nonce. Keep that operation owner-controlled.
 
 ## DEX and NFTs
 
-`dex quote TOKEN_IN TOKEN_OUT AMOUNT --from ACCOUNT` quotes an exact-input
-single-pair swap. Use `dex allowance TOKEN_IN AMOUNT --from ACCOUNT --out
-allowance.json` to review the amount the router can spend. An amount of zero
+`dex quote TOKEN_IN TOKEN_OUT AMOUNT --from ACCOUNT` finds the route over at most
+three pools that brings the most. Use `dex allowance TOKEN_IN AMOUNT --from ACCOUNT
+--out allowance.json` to review the amount the router can spend. An amount of zero
 revokes that on-chain allowance. After the allowance finalizes, use
 `dex prepare TOKEN_IN TOKEN_OUT AMOUNT --from ACCOUNT --to RECIPIENT
 --slippage-bps BPS --out swap.json`. Its preview includes the exact amount,
-minimum output, recipient, pair and deadline. The current flow uses
-standard-transfer tokens on the direct router pair.
+minimum output, recipient, route and deadline. A proposal names pools only by
+number, so each review reads from your node which token comes out, and warns if it
+can't.
+
+Some tokens take a fee of their own on every transfer. `fee_tokens` lists those of
+the swap. No route passes through one, because the router refuses that. With the
+allowance and the balance in place, the node tries the swap and the quote already
+includes these fees, so `--slippage-bps` only has to cover the price. Until then,
+`includes_token_fees` is `false`, and less arrives than the quote says.
 
 Use `nft inspect COLLECTION TOKEN_ID` to read ownership and metadata.
 `nft transfer COLLECTION TOKEN_ID --from ACCOUNT --to RECIPIENT --out

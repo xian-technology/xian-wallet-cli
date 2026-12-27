@@ -38,11 +38,26 @@ class Node:
     async def fee_policy(self):
         return {"tx_fee_mode": "paid_metered", "max_tx_chi": 900_000, "max_block_chi": 9_000_000}
 
-    async def state(self, contract, variable, *_keys):
-        return ContractingDecimal("1000") if variable in ("approvals", "balances") else None
+    client = property(lambda self: self)
 
-    async def call(self, _contract, function, args, **_options):
-        return 1 if function == "pairFor" else [args["amountIn"]["__fixed__"], "20"]
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_error):
+        return None
+
+    async def get_state(self, contract, variable, *_keys):
+        return await self.state(contract, _keys[-1] if variable == "pairs" else variable)
+
+    async def state(self, _contract, variable, *_keys):
+        pool = {"token0": "con_gold", "token1": "currency", "pairs_num": 1}
+        amounts = dict.fromkeys(("approvals", "reserve0", "reserve1"), ContractingDecimal("1000"))
+        return {**pool, **amounts}.get(variable)
+
+    async def call(self, contract, function, args, **_options):
+        if contract == "con_nameservice":
+            return None
+        return 30 if function == "getTradeFeeBps" else [args["amountIn"]["__fixed__"], "20"]
 
     async def matrict_page(self, _path):
         return {}

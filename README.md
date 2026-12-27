@@ -111,8 +111,8 @@ xian-wallet submit proposal.json --approval approval.json
 ![Transfer review showing a demo amount, sender, recipient, network, chi limit, and signing controls](https://raw.githubusercontent.com/xian-technology/xian-wallet-cli/main/docs/screenshots/transaction-review.png)
 
 - `--token CONTRACT` sends a fungible token. `portfolio ACCOUNT` shows XIAN, the
-  tokens you added with `token watch NAME CONTRACT`, and others it finds on the
-  address if the node keeps a history.
+  tokens you added with `token watch NAME CONTRACT`, and other XSC-0001 tokens it
+  finds on the address if the node keeps a history.
 - `activity` reads the local journal of approvals and receipts.
   `incoming ACCOUNT --token CONTRACT` scans a page of indexed transfers; pass the
   returned `next_offset` to keep scanning.

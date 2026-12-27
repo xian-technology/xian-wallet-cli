@@ -2,7 +2,7 @@
 
 from pydantic import TypeAdapter
 from xian_py import chi_to_supply
-from xian_py.chi import CHI_ESTIMATE_MARGIN
+from xian_py.chi import CHI_ESTIMATE_MARGIN, MAX_TX_CHI
 
 from .activity import require_unrepeated
 from .chain import _ADDRESS, TransferNetwork, current_private_fee_limit, now
@@ -23,6 +23,7 @@ from .domain import (
     require_simulatable,
     transfer_call,
 )
+from .routes import SWAP_CHI_MARGIN, is_swap
 from .state import Store
 
 
@@ -104,6 +105,13 @@ async def prepare_payload(rpc: TransferNetwork, store: Store, payload: UnsignedP
     return CallPlan(network=network, **call, **limits)
 
 
+def supplied_chi(estimate: int, contract: str, function: str) -> int:
+    supplied = chi_to_supply(estimate, contract, function)
+    if not is_swap(contract, function):
+        return supplied
+    return max(supplied, min(estimate + SWAP_CHI_MARGIN, MAX_TX_CHI))
+
+
 async def estimate_limits(
     rpc: TransferNetwork, network: Network, call: dict, chi_limit: int | None, ttl: int
 ) -> dict:
@@ -124,7 +132,7 @@ async def estimate_limits(
     return {
         "chi_estimate": estimate,
         "chi_limit": (
-            chi_to_supply(estimate, call["contract"], call["function"])
+            supplied_chi(estimate, call["contract"], call["function"])
             if chi_limit is None
             else chi_limit
         ),

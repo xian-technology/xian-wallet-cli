@@ -5,7 +5,7 @@ from xian_py.wallet import Wallet
 from xian_py.x402 import verify_xian_x402_payment
 
 from xian_wallet_cli.chain import now
-from xian_wallet_cli.chain_apps import message_payload, minimum_output, swap_quote
+from xian_wallet_cli.chain_apps import message_payload, minimum_output
 from xian_wallet_cli.domain import Network, WalletError
 from xian_wallet_cli.payments import Offer, payment_url, sign_offer
 from xian_wallet_cli.state import Store
@@ -77,25 +77,10 @@ def test_message_envelope_matches_existing_wallets_for_unicode():
     )
 
 
-def test_swap_quote_minimum_and_fee_on_transfer_guard():
-    class Node:
-        def __init__(self, flagged=False):
-            self.flagged = flagged
-
-        async def call(self, contract, function, args, **kwargs):
-            if function == "pairFor":
-                return 7
-            assert contract == "con_dex" and args["path"] == [7]
-            assert kwargs["sender"] == SENDER.public_key
-            return ["1.5", "3.141592653589793238462643383279"]
-
-        async def state(self, contract, field, token):
-            return self.flagged
-
-    quote = asyncio.run(swap_quote(Node(), "currency", "con_token", "1.5", SENDER.public_key))
-    assert minimum_output(quote["quoted_output"], 100) == "3.110176727053895306078016949446"
-    with pytest.raises(WalletError, match="standard transfer"):
-        asyncio.run(swap_quote(Node(True), "currency", "con_token", "1.5", SENDER.public_key))
+def test_the_minimum_of_a_swap_keeps_every_digit():
+    assert minimum_output("3.141592653589793238462643383279", 100) == (
+        "3.110176727053895306078016949446"
+    )
 
 
 def test_x402_receipt_requires_the_selected_token():
