@@ -412,3 +412,30 @@ def test_the_full_screen_wallet_shows_the_primary_name(wallet, monkeypatch):
     assert "@mine" in asyncio.run(shown())
     wallet.node.down = True
     assert "5 XIAN" in asyncio.run(shown())
+
+
+def test_a_balance_that_just_covers_price_and_fee_is_enough():
+    from xian_wallet_cli.names import require_price
+    from xian_wallet_cli.staking import Funds
+
+    require_price(Funds("12.5", "20"), "12", 10)
+    with pytest.raises(WalletError):
+        require_price(Funds("12.5", "20"), "12", 11)
+
+
+def test_an_account_that_allowed_nothing_has_no_allowance(wallet):
+    from xian_wallet_cli.registry import read_offer
+
+    assert asyncio.run(read_offer(wallet.node, ME)).approved == "0"
+
+
+@pytest.mark.parametrize("function, asked", [("renew_name", 1), ("set_primary_name", 0), ("x", 0)])
+def test_only_steps_that_pay_ask_for_the_price(function, asked):
+    from xian_wallet_cli.domain import CallPlan
+    from xian_wallet_cli.review_facts import fact_readers
+
+    plan = CallPlan(
+        network=NETWORK, sender=ME, nonce=0, chi_estimate=1, chi_limit=1, created_at=1,
+        expires_at=2, contract=REGISTRY, function=function, kwargs={"name": "mine"},
+    )  # fmt: skip
+    assert len(fact_readers(plan)) == asked
