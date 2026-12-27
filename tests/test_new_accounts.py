@@ -17,6 +17,7 @@ from xian_py.upgrade import old_wallets
 from xian_py.wallet import Wallet
 
 from xian_wallet_cli import agent_cli, cli
+from xian_wallet_cli.activity import goes_back, known_authority, remember_authority
 from xian_wallet_cli.addresses import find_accounts
 from xian_wallet_cli.chain import Finality
 from xian_wallet_cli.dashboard import WalletApp
@@ -217,6 +218,44 @@ def test_signs_the_first_transaction_without_a_node(wallet):
     wallet.chain.up = True
     assert wallet.run("submit", plan, "--approval", proof)["status"] == "completed"
     assert wallet.chain.records.keys() == {NEW}
+
+
+def test_what_the_network_said_last_counts_without_a_node(wallet):
+    wallet.restore()
+    wallet.send()
+    # The network has the keys now, which approving the second payment shows to the wallet.
+    wallet.send()
+    plan = wallet.prepare()
+    wallet.chain.up = False
+    proof = Approval.model_validate_json(wallet.approve(plan).read_text())
+    assert proof.version == "xian-wallet-hybrid-approval-v1"
+    # An old key never takes the place of the new ones.
+    known, network = Store(wallet.store.home), read_proposal(plan).network
+    with known.transaction(write=True) as db:
+        assert known_authority(db, network, NEW).record
+        with pytest.raises(WalletError) as refused:
+            remember_authority(db, network, NEW, None)
+    assert refused.value.code == "missing_authority"
+
+
+def test_an_answer_about_keys_never_goes_back(wallet):
+    network = Network(chain_id="strict-test", first_block_hash="A" * 64)
+    first, stranger = (AccountWallet(seed * 32).public_record for seed in ("77", "78"))
+
+    def answer(record, version=2):
+        policy = {**STRICT, "version": version}
+        return AccountAuthority(network=network, sender=NEW, policy=policy, record=record)
+
+    none, one, two = answer(None), answer(first), answer({**stranger, "epoch": 1})
+    for earlier, later in ((none, one), (one, one), (one, two), (answer(first, 1), one)):
+        assert not goes_back(earlier, later)
+    for earlier, later in (
+        (one, none),
+        (two, one),
+        (one, answer(stranger)),
+        (one, answer(first, 1)),
+    ):
+        assert goes_back(earlier, later)
 
 
 def approved(wallet):
