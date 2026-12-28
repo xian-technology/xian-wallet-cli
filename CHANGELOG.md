@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+## 0.7.1 - 2026-12-28
+
 ### Changed
 
 - **You can share your address without a network.** `account create`, `account restore`,
