@@ -29,6 +29,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - `account restore-backup` opens the encrypted backup file of the browser and mobile
   wallets with all accounts, also those with changed keys. `account backup --all` writes
   the same file.
+- `send --amount max` sends all of a token, and of XIAN all that the fee leaves.
 - `--to @alice` pays the account with that registered name. The proposal holds its full
   address, and reviews show the name the recipient has chosen for itself.
 - `names` finds, lists, registers and renews names and chooses the one an account is

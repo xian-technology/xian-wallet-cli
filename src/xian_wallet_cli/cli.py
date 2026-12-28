@@ -55,7 +55,7 @@ from .profiles import (
     resolve_rpc,
     tokens,
 )
-from .proposals import prepare_call, prepare_payload, prepare_transfer
+from .proposals import EVERYTHING, everything, prepare_call, prepare_payload, prepare_transfer
 from .review_facts import facts_now, needs_person
 from .shielded import Authorize, ReviewOnly, shielded
 from .state import Store, default_home
@@ -237,7 +237,9 @@ def prepare(
             "--to", help="Public address, or one-time invoice file with --private-wallet."
         ),
     ],
-    amount: Annotated[str, typer.Option(help="Positive, exact decimal amount in XIAN.")],
+    amount: Annotated[
+        str, typer.Option(help='Positive, exact decimal amount, or "max" for all of it.')
+    ],
     out: Annotated[
         Path | None, typer.Option(help="New proposal file (owner-only for private XIAN).")
     ] = None,
@@ -295,6 +297,8 @@ def prepare(
     node = output.node()
     sender = resolve_address(ctx, sender)
     recipient = resolve_address(ctx, recipient, "contact")
+    if amount == EVERYTHING:
+        amount = asyncio.run(everything(node, sender, recipient, token, chi_limit))
     if token == "currency":
         proposal = prepare_transfer(
             node, output.store, sender, recipient, amount, chi_limit, expires_in

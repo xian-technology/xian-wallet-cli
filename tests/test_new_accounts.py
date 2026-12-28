@@ -15,6 +15,7 @@ from xian_py.account import AccountWallet
 from xian_py.exception import XianException
 from xian_py.upgrade import old_wallets
 from xian_py.wallet import Wallet
+from xian_runtime_types.decimal import ContractingDecimal
 
 from xian_wallet_cli import agent_cli, cli
 from xian_wallet_cli.activity import goes_back, known_authority, remember_authority
@@ -80,6 +81,8 @@ class Chain:
                 return self.records.get(keys[0])
             case "currency", "balances":
                 return self.balances.get(keys[0])
+            case "chi_cost", "S":
+                return 500
         raise AssertionError((contract, variable, keys))
 
     get_state = state
@@ -619,6 +622,26 @@ def test_a_site_gets_the_address_of_its_network(wallet, monkeypatch):
                            "--uri-file", wallet.path / "uri")  # fmt: skip
     assert result.exit_code == 0, result.output
     assert started[0][-3:-1] == ["me", NEW]
+
+
+def test_everything_can_be_sent_without_working_out_the_fee(wallet):
+    wallet.restore()
+    wallet.chain.balances[NEW] = ContractingDecimal("70.123456789")
+    plan = json.loads(wallet.prepare(amount="max").read_text())
+    # 302 chi are supplied, and a longer amount can cost one more.
+    assert (plan["amount"], plan["chi_limit"]) == ("69.51745678", 302)
+    token = wallet.path / "token.plan"
+    wallet.run("send", "--from", "me", "--to", BOB, "--token", "con_token", "--amount", "max",
+               "--out", token)  # fmt: skip
+    assert json.loads(token.read_text())["kwargs"]["amount"] == {"__fixed__": "70.123456789"}
+
+
+@pytest.mark.parametrize("held, told", [("0", "0.606 XIAN"), ("0.5", "0.606 XIAN")])
+def test_nothing_is_left_to_send(wallet, held, told):
+    wallet.restore()
+    wallet.chain.balances[NEW] = ContractingDecimal(held)
+    refused = wallet.prepare(amount="max", code=2)
+    assert refused["code"] == "not_enough_xian" and told in refused["message"]
 
 
 def test_a_machine_that_is_never_connected_shows_and_uses_its_address(wallet):

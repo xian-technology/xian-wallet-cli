@@ -111,6 +111,7 @@ xian-wallet submit proposal.json --approval approval.json
 
 ![Transfer review showing a demo amount, sender, recipient, network, chi limit, and signing controls](https://raw.githubusercontent.com/xian-technology/xian-wallet-cli/main/docs/screenshots/transaction-review.png)
 
+- `--amount max` sends everything; of XIAN the network fee stays.
 - `--token CONTRACT` sends a fungible token. `portfolio ACCOUNT` shows XIAN, the
   tokens you added with `token watch NAME CONTRACT`, and other XSC-0001 tokens it
   finds on the address if the node keeps a history.
