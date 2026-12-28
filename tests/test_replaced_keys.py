@@ -97,9 +97,25 @@ def test_the_backup_of_an_upgraded_account_has_its_keys(upgraded):
     old.write_text(json.dumps({key: entry[key] for key in entry if key != "keys"}))
     assert upgraded.make("remove", "me", "--backup", old, code=2)["code"] == "wrong_backup"
     upgraded.make("rename", "me", "again")
+    whole = upgraded.path / "whole.json"
+    upgraded.make("backup", "--all", "--out", whole)
+    upgraded.make("remove", "again", "--backup", whole)
+    upgraded.make("restore-backup", whole)
     upgraded.make("remove", "again", "--backup", out)
     assert upgraded.make("restore-backup", out)["address"] == OLD
     assert upgraded.send()["status"] == "completed"
+
+
+def test_a_backup_from_before_the_last_change_of_the_keys_is_no_copy(wallet):
+    folder, older, newest = (wallet.path / name for name in ("keys", "older.json", "newest.json"))
+    for epoch, out in enumerate((older, newest)):
+        wallet.chain.records[OLD] = draft_for(OLD, folder, epoch)
+        wallet.make("add-keys", "saved", "--active-backup", folder / "active.json")
+        wallet.run("account", "backup", "saved", "--out", out)
+    refused = wallet.make("remove", "saved", "--backup", older, code=2)
+    assert refused["code"] == "wrong_backup" and "current keys" in refused["message"]
+    assert wallet.send("saved")["status"] == "completed"
+    wallet.make("remove", "saved", "--backup", newest)
 
 
 def test_keys_from_a_file_come_into_the_vault(wallet):

@@ -639,6 +639,25 @@ def test_the_file_of_one_account_still_opens(other):
     assert other.make("restore-backup", out)["address"] == NEW
 
 
+def test_the_file_of_the_whole_wallet_is_a_copy_too(other):
+    other.restore()
+    _answer, _file, out = other.save()
+    password = ("--backup-password-file", other.path / "file-pw")
+    assert other.make("remove", "me", "--backup", out, code=2)["code"] == "invalid_backup"
+    other.make("create", "later")
+    refused = other.make("remove", "later", "--backup", out, *password, code=2)
+    assert refused["code"] == "wrong_backup"
+    # The single key opens the old address of the account, but not the one of the phrase.
+    (other.path / "key").write_text(Wallet.from_mnemonic(PHRASE).private_key)
+    (other.path / "key").chmod(0o600)
+    other.make("import-key", "key", "--key-file", other.path / "key")
+    _answer, _file, only_key = other.save("--without", "me", "--without", "later")
+    refused = other.make("remove", "me", "--backup", only_key, *password, code=2)
+    assert refused["code"] == "wrong_backup"
+    other.make("remove", "me", "--backup", out, *password)
+    other.make("remove", "key", "--backup", only_key, *password)
+
+
 def test_a_person_reads_the_notes_as_lines(other):
     meet(other, "browser")
     args = ("account", "restore-backup", FILES / "browser.json")

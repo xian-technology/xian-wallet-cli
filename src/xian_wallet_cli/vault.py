@@ -83,6 +83,15 @@ class AccountBackup(Document):
         found = {self.account.address, self.account.new_address}
         return {address for address in found if address is not None}
 
+    @property
+    def secret_addresses(self) -> set[str]:
+        """The addresses that follow from the phrase or key itself, without separate keys."""
+        return self.addresses if self.account.kind in ("mnemonic", "private_key") else set()
+
+    def key_records(self, password: str) -> list[dict]:
+        """Which separate keys these are, as the networks write it down."""
+        return [item.backup(password)["record"] for item in self.keys or ()]
+
     def signs_for(self, address: str) -> bool:
         return self.account.kind != "watch" and address in self.addresses
 

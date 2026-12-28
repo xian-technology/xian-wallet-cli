@@ -201,11 +201,11 @@ def remove(
     ctx: typer.Context,
     name: str,
     backup: Annotated[
-        Path | None, typer.Option(help="Backup file of this account. It is tested first.")
+        Path | None,
+        typer.Option(help="Backup file of this account or of all. It is tested first."),
     ] = None,
-    password_file: Annotated[
-        Path | None, typer.Option(help="Owner-only file with the password of the backup.")
-    ] = None,
+    backup_password_file: BackupPasswordFile = None,
+    password_file: PasswordFile = None,
     without_backup: Annotated[
         str | None,
         typer.Option(metavar="ADDRESS", help="Lose the account for good: its full address."),
@@ -214,12 +214,14 @@ def remove(
     """Remove an account and its grants from this device, after testing its backup."""
     entry = ctx.obj.store.read("account", name, AccountBackup)
     if entry.account.kind != "watch":
-        require_copy(ctx, entry, backup, password_file, without_backup)
+        require_copy(ctx, entry, backup, backup_password_file, password_file, without_backup)
     replace_account(ctx.obj.store, entry, None)
     ctx.obj.emit({"removed": name})
 
 
-def require_copy(ctx, entry: AccountBackup, backup, password_file, without_backup) -> None:
+def require_copy(
+    ctx, entry: AccountBackup, backup, backup_password_file, password_file, without_backup
+) -> None:
     if (backup is None) == (without_backup is None):
         if backup is not None:
             raise WalletError("invalid_options", "Choose either --backup or --without-backup.")
@@ -233,15 +235,33 @@ def require_copy(ctx, entry: AccountBackup, backup, password_file, without_backu
         if without_backup not in entry.addresses:
             raise WalletError("wrong_address", "This is not the full address of the account.")
         return
-    copy = load_document(backup, AccountBackup)
-    if copy.account.address != entry.account.address:
+    other = password_for(ctx, backup_password_file or password_file, wallet="Backup")
+    addresses, records = opened_copy(backup, other)
+    if not entry.secret_addresses <= addresses:
         raise WalletError("wrong_backup", "This is the backup of another account.")
-    for keys in entry.keys or ():
-        if copy.keys_for(keys.chain_id, keys.address) is None:
-            raise WalletError(
-                "wrong_backup", "This backup is older than the new keys of the account."
-            )
-    copy.check_password(password_for(ctx, password_file, wallet="Backup"))
+    # Which keys an account has is sealed, so only its own password can tell old ones apart.
+    if entry.keys and any(
+        mine not in records for mine in entry.key_records(password_for(ctx, password_file))
+    ):
+        raise WalletError(
+            "wrong_backup", "This backup doesn't have the current keys of the account."
+        )
+
+
+def opened_copy(path: Path, password: str) -> tuple[set[str], list[dict]]:
+    """What a backup of any kind brings back: addresses, and separate keys."""
+    from .wallet_file import is_wallet_file, open_wallet_file, read_backup_text
+    from .wallet_import import account_secrets, vault_keys
+
+    text = read_backup_text(path)
+    if not is_wallet_file(text):
+        copy = AccountBackup.model_validate_json(text)
+        copy.check_password(password)
+        return copy.secret_addresses, copy.key_records(password)
+    file = open_wallet_file(text, password)
+    keys = vault_keys(file)
+    addresses = {address for secret in account_secrets(file, keys) for address in secret.addresses}
+    return addresses, [item["record"] for group in keys.values() for item in group.every]
 
 
 @accounts.command()

@@ -148,9 +148,11 @@ open. Leave them out with `--without NAME` and save them on their own.
 password, because the name is sealed together with the key. Grants of the account go
 with it. Older backups keep working and restore the old name.
 
-`account remove NAME --backup FILE` first unlocks the backup and compares its
-address, then removes the account and its grants. A backup can have another password
-than the vault. Without a tested backup the command stops with `backup_required`.
+`account remove NAME --backup FILE` first tests the backup, then removes the account and
+its grants. The file can be the one of this account or one from `backup --all`. It must
+open the same address, and if the account has got new keys, it must have the current ones.
+If the backup has another password than the vault, add `--backup-password-file`.
+Without a tested backup the command stops with `backup_required`.
 If you really want to lose the account, use `--without-backup ADDRESS` with its full
 address. The record of what was sent stays on the device.
 
