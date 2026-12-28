@@ -624,7 +624,18 @@ def test_a_site_gets_the_address_of_its_network(wallet, monkeypatch):
     assert started[0][-3:-1] == ["me", NEW]
 
 
-def test_everything_can_be_sent_without_working_out_the_fee(wallet):
+def test_everything_can_be_sent_without_working_out_the_fee(wallet, monkeypatch):
+    async def estimate(call):
+        # The network sets the fee aside before the transfer.
+        amount = ContractingDecimal(call["kwargs"]["amount"]["__fixed__"])
+        if (
+            call["contract"] == "currency"
+            and amount + ContractingDecimal("0.6") > wallet.chain.balances[NEW]
+        ):
+            raise WalletError("simulation_failed", "Not enough coins to send.")
+        return 300
+
+    monkeypatch.setattr(wallet.chain, "estimate", estimate)
     wallet.restore()
     wallet.chain.balances[NEW] = ContractingDecimal("70.123456789")
     plan = json.loads(wallet.prepare(amount="max").read_text())
@@ -636,12 +647,12 @@ def test_everything_can_be_sent_without_working_out_the_fee(wallet):
     assert json.loads(token.read_text())["kwargs"]["amount"] == {"__fixed__": "70.123456789"}
 
 
-@pytest.mark.parametrize("held, told", [("0", "0.606 XIAN"), ("0.5", "0.606 XIAN")])
-def test_nothing_is_left_to_send(wallet, held, told):
+@pytest.mark.parametrize("held", ["0", "0.5", "0.606"])
+def test_nothing_is_left_to_send(wallet, held):
     wallet.restore()
     wallet.chain.balances[NEW] = ContractingDecimal(held)
     refused = wallet.prepare(amount="max", code=2)
-    assert refused["code"] == "not_enough_xian" and told in refused["message"]
+    assert refused["code"] == "not_enough_xian" and "0.606 XIAN" in refused["message"]
 
 
 def test_a_machine_that_is_never_connected_shows_and_uses_its_address(wallet):

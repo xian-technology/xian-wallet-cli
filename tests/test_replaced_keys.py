@@ -117,6 +117,12 @@ def test_a_backup_from_before_the_last_change_of_the_keys_is_no_copy(wallet):
     # Its only secrets are these keys, and they stay with the account under another name.
     wallet.make("rename", "saved", "savings")
     assert wallet.send("savings")["status"] == "completed"
+    # But they are no copy of an account that also has the old key of this address.
+    (wallet.path / "key").write_text(Wallet.from_mnemonic(PHRASE).private_key)
+    (wallet.path / "key").chmod(0o600)
+    wallet.make("import-key", "old", "--key-file", wallet.path / "key")
+    refused = wallet.make("remove", "old", "--backup", newest, code=2)
+    assert refused["code"] == "wrong_backup"
     wallet.make("remove", "savings", "--backup", newest)
 
 

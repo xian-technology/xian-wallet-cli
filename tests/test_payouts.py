@@ -16,7 +16,7 @@ from xian_wallet_cli import agent_cli, cli
 from xian_wallet_cli.dashboard import WalletApp
 from xian_wallet_cli.domain import CallPlan, Network, WalletError
 from xian_wallet_cli.permissions import Grant, Request, enqueue, transfer_amount
-from xian_wallet_cli.presentation import preview_data
+from xian_wallet_cli.presentation import ReviewApp, preview_data
 from xian_wallet_cli.review_facts import needs_person, read_facts
 from xian_wallet_cli.state import Store
 from xian_wallet_cli.telegram import Telegram, decision_text
@@ -214,25 +214,25 @@ def test_yes_never_approves_a_payout(wallet):
 
 
 def test_the_full_screen_review_shows_the_payout(wallet, monkeypatch):
-    seen = {}
+    seen = []
 
-    class Review:
-        def __init__(self, plan, *, facts, allow_sign=False):
-            seen.update(facts)
-
+    class Review(ReviewApp):
         def run(self):
+            async def draw():
+                async with self.run_test(size=(100, 60)):
+                    seen.append("\n".join(item.render().plain for item in self.query(Static)))
+
+            asyncio.run(draw())
             return False
 
     monkeypatch.setattr(cli, "ReviewApp", Review)
     monkeypatch.setattr(agent_cli, "ReviewApp", Review)
     monkeypatch.setattr(cli, "require_terminal", lambda _output: None)
     wallet.run("approve", str(wallet.draft), "--textual", "--out", "none", code=2)
-    assert seen.pop("Recipient") == TO
     wallet.run("ui", "--proposal", str(wallet.draft))
-    assert seen.pop("Recipient") == TO
     item = enqueue(wallet.store, plan())
     wallet.run("inbox", "review", item.proposal.proposal_id, "--account", "me", code=2)
-    assert seen["Recipient"] == TO
+    assert [("2,500,000.5 XIAN" in text, TO in text) for text in seen] == [(True, True)] * 3
 
 
 def test_the_inbox_of_the_full_screen_wallet_shows_the_payout(wallet):
