@@ -291,7 +291,9 @@ class WalletApp(App):
         self.set_interval(2, self.sync_views)
 
     def sync_views(self) -> None:
-        if isinstance(self.screen, InboxReview):
+        # The timer also runs while the app starts and closes, without some of the lists.
+        shown = self.query("#inbox") and self.query("#activity")
+        if not shown or isinstance(self.screen, InboxReview):
             return
         items = self.store.entries("request", Request)
         digest = tuple((item.proposal.proposal_id, item.status) for item in items)

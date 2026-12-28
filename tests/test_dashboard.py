@@ -111,3 +111,17 @@ def test_dashboard_inbox_signs_the_selected_proposal(tmp_path, pool_allowance):
             assert verify_approval(draft, confirmed.approval).tx_hash == confirmed.approval.tx_hash
 
     asyncio.run(verify())
+
+
+@pytest.mark.parametrize("missing", ["#inbox", "#activity"])
+def test_dashboard_refresh_waits_for_its_lists(tmp_path, missing):
+    """The timer also runs while the app starts and closes. It ended the app with an error."""
+
+    async def verify():
+        app = WalletApp(Store(tmp_path / "wallet"), OldNetwork)
+        async with app.run_test(size=(88, 32)):
+            app.inbox_digest = ("changed",)
+            await app.query_one(missing).remove()
+            app.sync_views()
+
+    asyncio.run(verify())
