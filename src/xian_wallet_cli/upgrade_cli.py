@@ -24,7 +24,7 @@ from .accounts_cli import (
     show_row,
 )
 from .chain import current_authority
-from .domain import WalletError, hybrid_sdk
+from .domain import WalletError
 from .files import read_private_text, write_new
 from .permissions import replace_account
 from .vault import Account, AccountBackup, seal_keys, secret_file
@@ -125,24 +125,22 @@ def finish_upgrade(ctx, entry: AccountBackup | None, out: Path, password: str, r
 
 
 def open_active(path: Path, password: str) -> dict:
-    """The keys for daily use from an encrypted backup file."""
+    """The keys for daily use from an encrypted backup file, as any Xian wallet saves it."""
     from cryptography.exceptions import InvalidTag
+    from xian_py.account_master import read_account_credential
 
     text = read_private_text(path, label="active backup", max_bytes=100_000)
     try:
-        backup = hybrid_sdk().decrypt_backup(text, password)
-        if backup["role"] != "active":
-            raise ValueError
+        return read_account_credential(text, password, "active")
     except (ValueError, KeyError, InvalidTag) as exc:
         raise WalletError("invalid_backup", "Unable to unlock the active backup.") from exc
-    return backup
 
 
 @accounts.command("add-keys")
 def add_keys(
     ctx: typer.Context,
     name: str,
-    active_backup: Annotated[Path, typer.Option(help="active.json of an upgrade or a key change.")],
+    active_backup: Annotated[Path, typer.Option(help="The file that was saved with the new keys.")],
     backup_password_file: Annotated[
         Path | None, typer.Option(help="Password of the backup, if it is another one.")
     ] = None,

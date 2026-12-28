@@ -17,7 +17,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   accepts an account of the wallet, an old private key or a recovery phrase and can be
   stopped and repeated at any point.
 - New keys can live in the vault: `account upgrade NAME` puts them there, and
-  `account add-keys` takes them from a file. The inbox, Telegram, grants, WalletConnect
+  `account add-keys` takes them from a file, also from the one that the browser or mobile
+  wallet saved. The inbox, Telegram, grants, WalletConnect
   and x402 then work with these accounts on strict networks.
 - `network add --strict-accounts` records that a network requires new accounts.
 - `private prepare-spending` adds the second piece that a private payment needs,

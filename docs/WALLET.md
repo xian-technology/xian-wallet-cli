@@ -92,6 +92,8 @@ both again before it signs. The password needs at least 12 characters. Copy
 `master.json` to a second place. It replaces the keys the next time, with
 `--credential rotated/master.json` in place of `--account`. `add-keys` takes the new keys
 into the vault as soon as the network has them, and `account backup` then includes them.
+It also opens `master.json`, and the file that the browser or mobile wallet saved when it
+changed the keys.
 
 `change-keys recover` does the same if only the recovery keys are left. Keep the old files
 until the network has the new keys. After a timeout, submit the same signed file again. To

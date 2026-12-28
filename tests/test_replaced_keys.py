@@ -127,6 +127,13 @@ def test_keys_from_a_file_come_into_the_vault(wallet):
     assert wallet.make(*add, code=2)["code"] == "network_mismatch"
 
 
+def test_the_file_that_the_other_wallets_save_opens_too(wallet):
+    folder = wallet.path / "keys"
+    wallet.chain.records[OLD] = draft_for(OLD, folder)
+    assert wallet.make("add-keys", "saved", "--active-backup", folder / "master.json")
+    assert wallet.send("saved")["status"] == "completed"
+
+
 def test_the_phrase_replaces_its_own_keys(wallet):
     wallet.restore()
     authority = wallet.path / "authority.json"
