@@ -516,7 +516,7 @@ def test_a_file_of_all_accounts_brings_them_back(other):
     other.run("account", "watch", "eyes", BOB)
     profile = NetworkProfile(
         name="home", url="https://node.example",
-        network=Network(chain_id="strict-test", first_block_hash=HASH),
+        network=Network(chain_id="strict-test", first_block_hash=HASH), dollar_token="con_usd",
     )  # fmt: skip
     other.store.add("network", "home", profile)
     other.run("token", "watch", "gold", "con_gold")
@@ -540,6 +540,7 @@ def test_a_file_of_all_accounts_brings_them_back(other):
     back = other.load(path)
     assert {row["name"]: row["address"] for row in back["accounts"]} == rows
     assert (back["networks"], back["tokens"]) == (["home"], ["gold"])
+    assert other.store.read("network", "home", NetworkProfile) == profile
     for name in ("Holiday-Fund", "Account-3", "Hybrid-account"):
         assert other.send(name)["status"] == "completed"
     assert facts["foreign"] in rows.values()

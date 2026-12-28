@@ -68,6 +68,7 @@ class FileNetwork(BaseModel):
     # Only this wallet writes it. The others don't pin the first block.
     firstBlockHash: str | None = None
     strictAccounts: bool | None = None
+    dollarToken: str | None = None
     builtin: bool | None = None
 
 

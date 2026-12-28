@@ -6,12 +6,12 @@ import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from xian_py.exception import XianException
 
 from .addresses import free_name, note_strict
 from .chain import current_authority, rpc_url
-from .domain import Network, WalletError, hybrid_sdk
+from .domain import Contract, Network, WalletError, hybrid_sdk
 from .profiles import LOCAL_RPC, NetworkProfile, Token, token_key
 from .state import Store, insert_record
 from .vault import (
@@ -364,6 +364,14 @@ def _pinned(entry: FileNetwork, name: str, pinned: set[Network]) -> tuple[str, N
     return url, found[0]
 
 
+def dollar_token(entry: FileNetwork) -> str | None:
+    """The other wallets take any text here. One that names no contract gives no price."""
+    try:
+        return TypeAdapter(Contract).validate_python((entry.dollarToken or "").strip())
+    except ValidationError:
+        return None
+
+
 def _saved(entry: FileNetwork, profiles: list[NetworkProfile]) -> Network | None:
     for profile in profiles:
         if profile.url == entry.rpcUrl.rstrip("/") and entry.chainId in (
@@ -394,7 +402,12 @@ def plan_networks(plan: Plan, file: WalletFile, store: Store, here: Network | No
             continue
         found[entry.id] = network
         plan.networks.append(
-            NetworkProfile(name=free_name(taken, name), url=address, network=network)
+            NetworkProfile(
+                name=free_name(taken, name),
+                url=address,
+                network=network,
+                dollar_token=dollar_token(entry),
+            )
         )
     return found
 

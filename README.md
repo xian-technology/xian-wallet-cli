@@ -115,6 +115,10 @@ xian-wallet submit proposal.json --approval approval.json
 - `--token CONTRACT` sends a fungible token. `portfolio ACCOUNT` shows XIAN, the
   tokens you added with `token watch NAME CONTRACT`, and other XSC-0001 tokens it
   finds on the address if the node keeps a history.
+- `balance ACCOUNT --in EUR` also shows what the XIAN is worth, and so does
+  `ui --in EUR`. The price comes from the DEX pool with the network's dollar token,
+  which you set with `network dollar-token NAME CONTRACT`; other currencies than the
+  dollar also need a rate from `api.frankfurter.dev`.
 - `activity` reads the local journal of approvals and receipts.
   `incoming ACCOUNT --token CONTRACT` scans a page of indexed transfers; pass the
   returned `next_offset` to keep scanning.

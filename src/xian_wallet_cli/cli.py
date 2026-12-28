@@ -41,6 +41,7 @@ from .domain import (
     read_arguments,
     read_proposal,
 )
+from .fiat import Currency, worth
 from .files import load_document, read_key, read_private_text, write_new
 from .names import names
 from .payments import payments
@@ -49,6 +50,7 @@ from .private_cli import Fingerprint, private
 from .profiles import (
     Token,
     contacts,
+    dollar_token_of,
     networks,
     own_addresses,
     resolve_address,
@@ -63,6 +65,14 @@ from .vault import AccountBackup
 from .walletconnect_cli import walletconnect
 
 SCHEMA = "xian-wallet-cli/v1"
+InCurrency = Annotated[
+    Currency | None,
+    typer.Option(
+        "--in",
+        case_sensitive=False,
+        help="Also show what the XIAN is worth, by the DEX of the network.",
+    ),
+]
 Wait = Annotated[float, typer.Option(min=0.1, max=120)]
 
 
@@ -86,6 +96,13 @@ class Output:
 
     def node(self):
         return resolve_rpc(self.store, self.rpc_url, self.network, Rpc)
+
+    def value_in(self, currency: Currency | None):
+        """Tells what an amount of XIAN is worth, None if nobody asked for that."""
+        if currency is None:
+            return None
+        dollar_token = dollar_token_of(self.store, self.rpc_url, self.network)
+        return lambda amount: worth(self.node(), dollar_token, currency, amount)
 
     def emit(self, data: dict) -> None:
         if self.as_json:
@@ -202,8 +219,11 @@ def balance(
         Path | None, typer.Option(help="Read this encrypted private XIAN wallet.")
     ] = None,
     password_file: PasswordFile = None,
+    currency: InCurrency = None,
 ) -> None:
     """Read a public balance or refresh a private XIAN wallet."""
+    if currency is not None and (private_wallet is not None or token != "currency"):
+        raise WalletError("invalid_options", "--in shows what a public balance of XIAN is worth.")
     if private_wallet is not None:
         if address or token != "currency":
             raise WalletError(
@@ -218,12 +238,17 @@ def balance(
     address = resolve_address(ctx, address)
     contract = TypeAdapter(Contract).validate_python(token)
     node = output.node()
-    amount = asyncio.run(
-        node.balance(address) if contract == "currency" else node.balance(address, contract)
-    )
-    output.emit(
-        {"address": address, "amount": amount, "asset": "XIAN" if token == "currency" else contract}
-    )
+    value = output.value_in(currency)
+
+    async def read() -> dict:
+        if contract != "currency":
+            amount = await node.balance(address, contract)
+            return {"address": address, "amount": amount, "asset": contract}
+        amount = await node.balance(address)
+        estimate = {"estimate": await value(amount)} if value else {}
+        return {"address": address, "amount": amount, "asset": "XIAN", **estimate}
+
+    output.emit(asyncio.run(read()))
 
 
 @app.command("send")
@@ -325,13 +350,13 @@ def require_terminal(output: Output) -> None:
 
 
 @app.command()
-def ui(ctx: typer.Context, proposal: Path | None = None) -> None:
+def ui(ctx: typer.Context, proposal: Path | None = None, currency: InCurrency = None) -> None:
     """Open the wallet or review a specific proposal."""
     from .dashboard import WalletApp
 
     require_terminal(ctx.obj)
     if proposal is None:
-        action = WalletApp(ctx.obj.store, ctx.obj.node).run()
+        action = WalletApp(ctx.obj.store, ctx.obj.node, ctx.obj.value_in(currency)).run()
         if isinstance(action, staking_cli.Choice):
             staking_cli.interactive(ctx, action)
         elif action is not None:

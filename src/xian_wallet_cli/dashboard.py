@@ -116,8 +116,10 @@ class WalletApp(App):
     VerticalScroll { height: 1fr; }
     """
 
-    def __init__(self, store, node_factory):
+    def __init__(self, store, node_factory, value=None):
+        """`value` tells what an amount of XIAN is worth, if the person asked for that."""
         super().__init__()
+        self.value = value
         self.store, self.node_factory = store, node_factory
         self.inbox_digest: tuple = ()
         self.staking_choices: list = []
@@ -220,6 +222,16 @@ class WalletApp(App):
             for item in self.store.entries("request", Request)
         ]
 
+    async def worth(self, amount: str) -> str:
+        if self.value is None:
+            return ""
+        try:
+            return f" ≈ {await self.value(amount)}"
+        except WalletError as error:
+            return f"\n{error}"
+        except XianException, OSError:
+            return "\nThe price of XIAN could not be loaded."
+
     @on(OptionList.OptionSelected, "#accounts")
     @work(exclusive=True)
     async def show_account(self, event: OptionList.OptionSelected) -> None:
@@ -246,7 +258,7 @@ class WalletApp(App):
         except WalletError, XianException, OSError:
             balance = "RPC balance unavailable"
         else:
-            balance = f"{amount} XIAN"
+            balance = f"{amount} XIAN{await self.worth(amount)}"
         name = await shown_name(self.node_factory, address)
         try:
             free = await read_free_stake(self.node_factory(), address)

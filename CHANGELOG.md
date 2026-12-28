@@ -34,6 +34,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   address, and reviews show the name the recipient has chosen for itself.
 - `names` finds, lists, registers and renews names and chooses the one an account is
   shown with.
+- `balance ACCOUNT --in EUR` and `ui --in EUR` show what the XIAN is worth in one of 14
+  currencies, as the browser and mobile wallets do. `network dollar-token NAME CONTRACT`
+  or `network add --dollar-token` says which token of the network is worth one US dollar.
 - `portfolio` also finds tokens on the address that were never added, on a node that
   keeps a history.
 - `account rename` and `account remove`. An account with a key is only removed after

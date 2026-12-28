@@ -176,6 +176,7 @@ def _networks(store: Store) -> dict:
                 "chainId": profile.network.chain_id,
                 "firstBlockHash": profile.network.first_block_hash,
                 "rpcUrl": profile.url,
+                **({"dollarToken": profile.dollar_token} if profile.dollar_token else {}),
                 "allowInsecureHttp": False,
                 "builtin": False,
             }

@@ -22,6 +22,8 @@ class NetworkProfile(Document):
     name: Name
     url: str
     network: Network
+    # A token worth one US dollar. Its DEX pool gives the price of XIAN.
+    dollar_token: Contract | None = None
 
 
 class Contact(Document):
@@ -90,13 +92,46 @@ def add(
             "--strict-accounts", help="This network requires new accounts, whatever a node says."
         ),
     ] = False,
+    dollar_token: Annotated[
+        str | None,
+        typer.Option(help="Contract of a token worth one US dollar, to show what XIAN is worth."),
+    ] = None,
 ) -> None:
     """Pin an RPC URL to the expected chain and first-block hash."""
     identity = Network(chain_id=chain_id, first_block_hash=first_block_hash.upper())
-    profile = NetworkProfile(name=name, url=rpc_url(url, allow_https=True), network=identity)
+    profile = NetworkProfile(
+        name=name,
+        url=rpc_url(url, allow_https=True),
+        network=identity,
+        dollar_token=dollar_token,
+    )
     ctx.obj.store.add("network", name, profile)
     if strict_accounts:
         remember_strict(ctx.obj.store, chain_id)
+    ctx.obj.emit(profile.model_dump())
+
+
+@networks.command("dollar-token")
+def set_dollar_token(
+    ctx: typer.Context, name: str, contract: Annotated[str | None, typer.Argument()] = None
+) -> None:
+    """Set the token worth one US dollar whose DEX pool gives the price of XIAN.
+
+    Without a contract, the network has none again. Only use a token you trust.
+    """
+    with ctx.obj.store.transaction(write=True) as db:
+        row = db.execute(
+            "SELECT data FROM records WHERE namespace='network' AND name=?", (name,)
+        ).fetchone()
+        if row is None:
+            raise WalletError("record_not_found", f"No network named {name}.")
+        profile = NetworkProfile.model_validate(
+            NetworkProfile.model_validate_json(row[0]).model_dump() | {"dollar_token": contract}
+        )
+        db.execute(
+            "UPDATE records SET data=? WHERE namespace='network' AND name=?",
+            (profile.model_dump_json(), name),
+        )
     ctx.obj.emit(profile.model_dump())
 
 
@@ -151,24 +186,47 @@ def check(ctx: typer.Context) -> None:
     ctx.obj.emit(asyncio.run(ctx.obj.node().identity()).model_dump())
 
 
-def resolve_rpc(store, explicit_url: str | None, name: str | None, rpc_type=Rpc):
+def selected_profile(store, explicit_url: str | None, name: str | None) -> NetworkProfile | None:
+    """The network of this command, None for a node without a profile."""
     if name and explicit_url:
         raise WalletError(
             "invalid_options", "Choose a network profile or an explicit loopback RPC."
         )
     if name:
-        profile = store.read("network", name, NetworkProfile)
-        return rpc_type(profile.url, expected=profile.network)
+        return store.read("network", name, NetworkProfile)
     if explicit_url:
-        return rpc_type(explicit_url)
+        return None
     try:
         current = store.read("settings", "active-network", NetworkProfile)
     except WalletError as exc:
         if exc.code != "record_not_found":
             raise
-        return rpc_type(LOCAL_RPC)
-    profile = store.read("network", current.name, NetworkProfile)
+        return None
+    return store.read("network", current.name, NetworkProfile)
+
+
+def resolve_rpc(store, explicit_url: str | None, name: str | None, rpc_type=Rpc):
+    profile = selected_profile(store, explicit_url, name)
+    if profile is None:
+        return rpc_type(explicit_url or LOCAL_RPC)
     return rpc_type(profile.url, expected=profile.network)
+
+
+def dollar_token_of(store, explicit_url: str | None, name: str | None) -> str:
+    profile = selected_profile(store, explicit_url, name)
+    if profile is None:
+        raise WalletError(
+            "dollar_token_missing",
+            "The price of XIAN comes from the DEX of a saved network. Add one with "
+            "network add … --dollar-token CONTRACT and select it with network use NAME.",
+        )
+    if profile.dollar_token is None:
+        raise WalletError(
+            "dollar_token_missing",
+            "This network has no dollar token yet. Set a token worth one US dollar with "
+            f"network dollar-token {profile.name} CONTRACT.",
+        )
+    return profile.dollar_token
 
 
 @contacts.command("add")
