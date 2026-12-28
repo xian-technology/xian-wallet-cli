@@ -110,6 +110,10 @@ def test_the_balance_comes_with_its_value_only_when_asked(wallet):
     # The service learns the currency and nothing else, once an hour.
     wallet.run("balance", ME, "--in", "EUR")
     assert wallet.rates.asked == ["/latest?base=USD&symbols=EUR"]
+    rate, at = fiat._rates[fiat.Currency.EUR]
+    fiat._rates[fiat.Currency.EUR] = rate, at - 3600
+    wallet.run("balance", ME, "--in", "EUR")
+    assert len(wallet.rates.asked) == 2
 
 
 def test_the_network_of_one_command_brings_its_own_token(wallet):
@@ -175,6 +179,7 @@ def test_only_xian_has_a_value(wallet):
         ("1234.5", "0.25", "EUR", "308.63"),
         ("1234.5", "100", "JPY", "123,450"),
         ("0.01", "0.25", "EUR", "< 0.01"),
+        ("0.04", "0.25", "EUR", "0.01"),
         ("0", "0.25", "EUR", "0.00"),
         ("0.001", "0.25", "JPY", "< 1"),
     ],
