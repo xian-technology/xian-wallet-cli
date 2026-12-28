@@ -114,8 +114,10 @@ def test_a_backup_from_before_the_last_change_of_the_keys_is_no_copy(wallet):
         wallet.run("account", "backup", "saved", "--out", out)
     refused = wallet.make("remove", "saved", "--backup", older, code=2)
     assert refused["code"] == "wrong_backup" and "current keys" in refused["message"]
-    assert wallet.send("saved")["status"] == "completed"
-    wallet.make("remove", "saved", "--backup", newest)
+    # Its only secrets are these keys, and they stay with the account under another name.
+    wallet.make("rename", "saved", "savings")
+    assert wallet.send("savings")["status"] == "completed"
+    wallet.make("remove", "savings", "--backup", newest)
 
 
 def test_keys_from_a_file_come_into_the_vault(wallet):
