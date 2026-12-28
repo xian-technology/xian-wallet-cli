@@ -112,13 +112,14 @@ def search(ctx: typer.Context, name: str, password_file: PasswordFile = None) ->
     require_phrase(entry)
     password = password_for(ctx, password_file)
     phrase = entry.secret_text(password)
-    asyncio.run(ctx.obj.node().identity())
     if entry.account.new_address is None:
-        # An older version of the wallet made this entry.
+        # An older version of the wallet made this entry. Its new address needs no network.
         index = entry.account.index
         renewed = seal_account(name, "mnemonic", phrase, password, index=index, keys=entry.keys)
         replace_account(ctx.obj.store, entry, renewed)
         entry = renewed
+    else:
+        asyncio.run(ctx.obj.node().identity())  # Says why nothing can be searched.
     show_row(ctx, entry, found=search_phrase(ctx, entry, phrase, password))
 
 

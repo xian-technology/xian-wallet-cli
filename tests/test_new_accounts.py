@@ -19,7 +19,7 @@ from xian_runtime_types.decimal import ContractingDecimal
 
 from xian_wallet_cli import agent_cli, cli
 from xian_wallet_cli.activity import goes_back, known_authority, remember_authority
-from xian_wallet_cli.addresses import find_accounts
+from xian_wallet_cli.addresses import UNCHECKED, find_accounts
 from xian_wallet_cli.chain import Finality
 from xian_wallet_cli.dashboard import WalletApp
 from xian_wallet_cli.domain import (
@@ -33,7 +33,7 @@ from xian_wallet_cli.domain import (
 )
 from xian_wallet_cli.permissions import Request, enqueue
 from xian_wallet_cli.state import Store
-from xian_wallet_cli.vault import AccountBackup
+from xian_wallet_cli.vault import AccountBackup, new_mnemonic
 
 VECTOR = json.loads((Path(__file__).parent / "fixtures/account.json").read_text())
 PHRASE = VECTOR["phrase"]
@@ -370,20 +370,35 @@ def test_an_address_that_nobody_could_use_is_never_shown(wallet):
     assert wallet.run("receive", "raw", code=2)["code"] == "no_address_here"
 
 
-def test_the_address_appears_with_the_first_contact_and_works_offline_later(wallet):
+def test_the_address_can_be_shared_before_the_first_contact(wallet):
     wallet.chain.up = False
-    made = wallet.make("create", "me")
-    assert made["address"] is None and "as soon as the wallet has reached" in made["note"]
+    made, received = wallet.restore(), wallet.run("receive", "me")
+    for row in (made, received, wallet.run("account", "list")["accounts"][0]):
+        assert row["address"] == NEW and row["note"] == UNCHECKED
+    assert "\u2588" in wallet.invoke("receive", "me", "--qr").output
+    # An old network would use another address, so nothing is asked or signed for this one yet.
     assert wallet.run("balance", "me", code=2)["code"] == "address_unknown"
-    assert wallet.run("account", "list")["accounts"][0]["address"] is None
+    # Somebody paid it before the network ever heard of it.
     wallet.chain.up = True
-    address = wallet.run("receive", "me")["address"]
+    wallet.chain.balances[NEW] = 5
+    assert wallet.run("balance", "me")["amount"] == "5"
+    assert wallet.send()["status"] == "completed"
+    assert document_of(wallet.chain.sent[0])["payload"]["sender"] == NEW
+    assert UNCHECKED not in wallet.invoke("receive", "me").output
+    # The network is known by now, and a phrase that was just made can't have an old address there.
     wallet.chain.up = False
-    assert wallet.run("account", "list")["accounts"][0]["address"] == address
-    # A phrase that was just made can't be known to a network, so this is certain.
-    assert wallet.make("create", "second")["address"] is not None
-    # A phrase from elsewhere could have an old address there.
-    assert wallet.restore("third")["address"] is None
+    assert "note" not in wallet.make("create", "second")
+    # One from elsewhere could.
+    wallet.path.joinpath("phrase").write_text(new_mnemonic())
+    assert wallet.restore("third")["note"] == UNCHECKED
+
+
+def test_a_key_without_a_phrase_waits_for_the_network(wallet):
+    wallet.chain.up = False
+    wallet.path.joinpath("key").write_text("11" * 32)
+    wallet.path.joinpath("key").chmod(0o600)
+    made = wallet.make("import-key", "raw", "--key-file", wallet.path / "key")
+    assert made["address"] is None and "as soon as the wallet has reached" in made["note"]
 
 
 def test_strict_stays_strict(wallet):
@@ -474,7 +489,8 @@ def test_only_what_an_account_needs_is_noted(wallet):
     assert "note" not in wallet.restore()
 
 
-def test_accounts_of_released_vaults_get_their_new_address(wallet, monkeypatch):
+@pytest.mark.parametrize("online", [True, False])
+def test_accounts_of_released_vaults_get_their_new_address(wallet, monkeypatch, online):
     for limit in ("OPSLIMIT", "MEMLIMIT"):
         monkeypatch.setattr(argon2id, f"{limit}_MODERATE", REAL_COST[limit])
     wallet.restore()
@@ -487,8 +503,10 @@ def test_accounts_of_released_vaults_get_their_new_address(wallet, monkeypatch):
             (text,),
         )
     assert AccountBackup.model_validate(released).unlock(PASSWORD).public_key == OLD
+    wallet.chain.up = online
     refused = wallet.run("receive", "me", code=2)
     assert refused["code"] == "search_required" and "account search me" in refused["message"]
+    # The new address comes from the phrase alone.
     assert wallet.make("search", "me")["address"] == NEW
     assert wallet.run("receive", "me")["address"] == NEW
 
@@ -677,5 +695,5 @@ def test_a_node_that_is_not_ready_does_not_hide_a_new_account(wallet, monkeypatc
 
     monkeypatch.setattr(wallet.chain, "identity", not_ready)
     made = wallet.make("create", "me")
-    assert (made["name"], made["address"]) == ("me", None)
+    assert made["name"] == "me" and made["address"] and made["note"] == UNCHECKED
     assert wallet.make("search", "me", code=2)["code"] == "node_not_ready"

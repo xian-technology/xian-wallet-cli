@@ -6,6 +6,14 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+### Changed
+
+- **You can share your address without a network.** `account create`, `account restore`,
+  `account list`, `receive` and the full-screen wallet show the new address of an account at
+  once, also if the wallet has never reached the network. A note says so until the network has
+  confirmed it. XIAN that somebody sends there is yours as soon as you are online.
+- `account search` gives an account of an earlier version its new address without a network.
+
 ## 0.7.0 - 2026-12-28
 
 ### Added

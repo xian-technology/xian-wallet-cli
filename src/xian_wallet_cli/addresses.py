@@ -24,6 +24,11 @@ from .vault import (
 )
 
 WAITING = "Your address appears here as soon as the wallet has reached the network once."
+UNCHECKED = (
+    "The network has not confirmed this address yet. You can share it. The wallet checks it as "
+    "soon as it reaches the network."
+)
+UNMET = "The wallet has not reached this network yet. Try again as soon as it is connected."
 NONE = (
     "This key has no XIAN on this network, and its address can't be used here. "
     "Create a new account: it is free and ready at once."
@@ -99,24 +104,34 @@ class Here:
     def _looked(self, entry: AccountBackup) -> bool:
         return self.chain is not None and entry.account.address in self.chain.shown
 
+    def unchecked(self, entry: AccountBackup) -> str | None:
+        """The new address, which its owner may share before the network confirmed it.
+
+        Nothing is signed or asked for it yet: an old network would use another one."""
+        return None if self.addresses(entry) or self._looked(entry) else entry.account.new_address
+
     def missing(self, entry: AccountBackup) -> WalletError:
-        """Why this account has no address here."""
+        """Why this account has no address to use here."""
         account = entry.account
         if account.kind == "keys":
             return WalletError("no_address_here", "This account belongs to another network.")
-        if not self._looked(entry):
-            return WalletError("address_unknown", ODD if self.odd else WAITING)
+        if self.unchecked(entry):
+            return WalletError("address_unknown", UNMET)
         if account.kind == "mnemonic" and account.index <= MAX_INDEX:
             return WalletError(
                 "search_required",
-                "An older version of the wallet made this account. Find its address on this "
-                f"network once with your password: account search {account.name}.",
+                "An older version of the wallet made this account. Get its new address "
+                f"once with your password: account search {account.name}.",
             )
+        if not self._looked(entry):
+            return WalletError("address_unknown", ODD if self.odd else WAITING)
         return WalletError("no_address_here", NONE)
 
     def notes(self, entry: AccountBackup) -> list[str]:
         account, shown = entry.account, self.addresses(entry)
         notes = [ODD] if self.odd else []
+        if self.unchecked(entry):
+            return [*notes, UNCHECKED]
         if not shown:
             return notes or [str(self.missing(entry))]
         if self.chain is None or not self.chain.strict or account.kind == "keys":
@@ -147,7 +162,7 @@ class Here:
         account, addresses = entry.account, self.addresses(entry)
         row = {
             "name": account.name,
-            "address": addresses[0] if addresses else None,
+            "address": addresses[0] if addresses else self.unchecked(entry),
             "kind": account.kind,
             "index": account.index,
         }
