@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-28
+
 ### Added
 
 - `account create` makes an account that is free and works at once on every network,
@@ -70,6 +72,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- The dashboard no longer ends with an error if it refreshes while it starts or closes.
 - An approved x402 payment that was never submitted no longer blocks later x402
   payments with that token. A new one can be approved once it has expired.
 - `x402 submit` says that a payment may have gone through when the answer is lost
