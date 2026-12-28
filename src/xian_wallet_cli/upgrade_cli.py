@@ -6,7 +6,14 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from xian_py.upgrade import UpgradeError, describe, find_listed, old_wallets, upgrade_account
+from xian_py.upgrade import (
+    MASTER,
+    UpgradeError,
+    describe,
+    find_listed,
+    old_wallets,
+    upgrade_account,
+)
 
 from .accounts_cli import (
     PasswordFile,
@@ -96,9 +103,8 @@ def upgrade(
     try:
         if entry is None:
             wallets = old_wallets(old_secret(ctx, key_file))
-            password = password_for(
-                ctx, password_file, confirm=not out.exists(), wallet="New backup"
-            )
+            unsaved = not (out / MASTER).exists()
+            password = password_for(ctx, password_file, confirm=unsaved, wallet="New backup")
         else:
             password, address = password_for(ctx, password_file), entry.account.address
             wallets = {address: entry.unlock(password)}
@@ -145,13 +151,16 @@ def add_keys(
     """Take new keys of an address into the vault, so that the account signs with them.
 
     NAME is the account of that address, or a new name for an address that has none here."""
-    password = password_for(ctx, password_file)
-    other = secret_file(backup_password_file, "password") if backup_password_file else password
-    backup = open_active(active_backup, other)
     entries = {
         entry.account.name: entry for entry in ctx.obj.store.entries("account", AccountBackup)
     }
-    entry, address = entries.get(name), backup["sender"]
+    entry = entries.get(name)
+    # Nothing else would show a typo in the password of a new account.
+    unchecked = entry is None and backup_password_file is not None
+    password = password_for(ctx, password_file, confirm=unchecked)
+    other = secret_file(backup_password_file, "password") if backup_password_file else password
+    backup = open_active(active_backup, other)
+    address = backup["sender"]
     if entry is not None:
         if not entry.signs_for(address):
             raise WalletError("wrong_backup", f"These keys belong to another address: {address}.")

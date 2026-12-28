@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
-from xian_py.upgrade import UpgradeError
+from xian_py.upgrade import MASTER, UpgradeError
 from xian_py.wallet import Wallet
 
 from xian_wallet_cli import upgrade_cli
@@ -117,3 +117,40 @@ def test_the_key_never_appears_in_the_output(upgrade):
     for status, code in (("completed", 0), ("refused", 2)):
         result = upgrade.run("--yes", status_value=status)
         assert result.exit_code == code and OLD.private_key not in result.output
+
+
+@pytest.fixture
+def typed(tmp_path, monkeypatch):
+    """A person at a terminal who types these passwords."""
+    monkeypatch.setattr("typer.testing._NamedTextIOWrapper.isatty", lambda _self: True)
+
+    def run(*arguments, passwords):
+        answers = "".join(f"{password}\n" for password in passwords)
+        home = ["--home", str(tmp_path / "home"), "account"]
+        return CliRunner().invoke(app, [*home, *map(str, arguments)], input=answers)
+
+    return run
+
+
+def test_a_new_password_is_typed_twice_until_the_keys_exist(upgrade, typed, tmp_path):
+    """A folder without keys may exist. A typo there would lock the account for good."""
+    command = ("upgrade", "--yes", "--key-file", tmp_path / "key", "--out", upgrade.folder)
+    upgrade.folder.mkdir()
+    result = typed(*command, passwords=[PASSWORD, PASSWORD + "x"])
+    assert "do not match" in result.output and not upgrade.calls
+    (upgrade.folder / MASTER).touch()
+    assert typed(*command, passwords=[PASSWORD]).exit_code == 0
+
+
+def test_a_new_account_from_a_file_with_another_password_asks_twice(upgrade, typed, tmp_path):
+    command = ("add-keys", "saved", "--active-backup", tmp_path / "active.json")
+    both = typed(
+        *command,
+        "--backup-password-file",
+        tmp_path / "password",
+        passwords=[PASSWORD, PASSWORD + "x"],
+    )
+    assert "do not match" in both.output
+    # One password for both is checked by opening the file.
+    one = typed(*command, passwords=[PASSWORD])
+    assert "active backup file" in one.output and "match" not in one.output
