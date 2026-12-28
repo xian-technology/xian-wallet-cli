@@ -65,6 +65,9 @@ def test_signer_allows_only_explicit_competing_transaction(tmp_path):
     store = Store(tmp_path / "state")
     previous = reserve_signing(store, proposal(1), SENDER)
     other = proposal(1, "0.1")
+    # A person who starts again after a lost transaction needs the way on, not only a no.
+    with pytest.raises(WalletError, match=f"--replaces {previous.tx_hash}"):
+        reserve_signing(store, other, SENDER)
     with pytest.raises(WalletError, match="specified hash"):
         reserve_signing(store, other, SENDER, replaces="A" * 64)
     replacement = reserve_signing(store, other, SENDER, replaces=previous.tx_hash)

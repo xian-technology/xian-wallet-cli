@@ -128,7 +128,10 @@ def sign_once(
         return prior
     if prior and replaces is None:
         raise WalletError(
-            "nonce_already_signed", "This account already signed another proposal for that nonce."
+            "nonce_already_signed",
+            f"This account already signed another transaction for that nonce: {prior.tx_hash}. "
+            "Submit that one, or approve this one in its place with "
+            f"--replaces {prior.tx_hash}. Only one of the two can go through.",
         )
     if replaces is not None and (prior is None or prior.tx_hash != replaces):
         raise WalletError(

@@ -209,6 +209,7 @@ So repeating it after a lost answer never pays twice:
 | --- | --- | --- |
 | `earlier_transaction_open` | a transaction of this account has no receipt yet | submit the same files again, or wait; after 10 minutes the command works again |
 | `earlier_transaction_completed` | the same call went through and nobody has seen it | read it with `receipt TX_HASH`, then decide whether you want to do it again |
+| `nonce_already_signed` | an approved transaction was never sent, or never arrived, and the new proposal uses its nonce | submit the files of the first one, or approve the new one with `--replaces OLD_HASH`; only one of the two can go through |
 | `earlier_payment_completed` | an x402 payment for this resource went through, but the resource never arrived | submit its files again, or pay once more with `x402 approve --again` |
 
 The same call means the same contract, function and arguments. A new price, route
