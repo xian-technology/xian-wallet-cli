@@ -9,8 +9,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 ### Added
 
 - `xian-wallet apps` lists the apps for Xian on the network in use with their web addresses,
-  the same list as in the browser and mobile wallets. It stays empty for a network until the
-  apps have an address there.
+  the same list as in the browser and mobile wallets. All eight apps have an address on
+  `xian-mainnet-1`; the list is empty on other networks.
 
 ## 0.7.1 - 2026-12-28
 

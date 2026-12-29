@@ -64,6 +64,12 @@ def test_shows_people_the_name_the_purpose_and_the_address(wallet):
     ]
 
 
+def test_the_mainnet_has_all_of_them():
+    found = apps.apps_on("xian-mainnet-1")
+    assert [app["name"] for app in found] == [app["name"] for app in apps.LISTED["apps"]]
+    assert found[0]["url"] == "https://dex.xian.technology"
+
+
 def test_needs_no_node_for_a_saved_network(wallet, monkeypatch):
     pinned = ["--chain-id", "test-chain", "--first-block-hash", "A" * 64]
     wallet("network", "add", "home", "http://127.0.0.1:26657", *pinned)

@@ -49,5 +49,16 @@
       "for_developers": true
     }
   ],
-  "addresses": {}
+  "addresses": {
+    "xian-mainnet-1": {
+      "snakx": "https://dex.xian.technology",
+      "dao": "https://dao.xian.technology",
+      "pixelsnek": "https://nft.xian.technology",
+      "bridge": "https://bridge.xian.technology",
+      "governance": "https://gov.xian.technology",
+      "ide": "https://ide.xian.technology",
+      "playground": "https://playground.xian.technology",
+      "hub": "https://hub.xian.technology"
+    }
+  }
 }
