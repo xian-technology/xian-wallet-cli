@@ -378,6 +378,16 @@ changes are refused with `name_starts_soon`. A node without a complete index can
 list all names. `complete` is then `false`, and `names find NAME --from ACCOUNT`
 adds a name of yours to the list. Pictures are set in the browser and mobile wallets.
 
+## Apps
+
+`xian-wallet apps` lists the apps for Xian on the selected network with their web addresses.
+It is the list of the browser and mobile wallets, and it is part of the wallet: nothing is
+loaded for it. With `--json` before `apps` you get the chain ID and the list. This wallet
+opens no sites and keeps no connections to them.
+
+The list lives in `xian-js` (`packages/client/src/apps.ts`). After a change there, run
+`node scripts/sync-apps.mjs`; with `--check` it only says whether both are the same.
+
 ## Message signing and WalletConnect
 
 `message sign MESSAGE_FILE --account ACCOUNT --out signature.json` displays

@@ -39,7 +39,7 @@ dev = ["pytest>=9,<10", "pytest-cov>=7,<8", "ruff>=0.15,<0.16"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-xian_wallet_cli = ["walletconnect/*.mjs", "walletconnect/package*.json"]
+xian_wallet_cli = ["apps.json", "walletconnect/*.mjs", "walletconnect/package*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

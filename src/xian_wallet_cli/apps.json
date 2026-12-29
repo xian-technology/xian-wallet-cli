@@ -1,0 +1,53 @@
+{
+  "apps": [
+    {
+      "id": "snakx",
+      "name": "SnakX",
+      "about": "Trade tokens",
+      "for_developers": false
+    },
+    {
+      "id": "dao",
+      "name": "Xian DAO",
+      "about": "Manage shared funds by vote",
+      "for_developers": false
+    },
+    {
+      "id": "pixelsnek",
+      "name": "PixelSnek",
+      "about": "Draw, mint and trade NFTs",
+      "for_developers": false
+    },
+    {
+      "id": "bridge",
+      "name": "Xian Bridge",
+      "about": "Move tokens to and from Solana",
+      "for_developers": false
+    },
+    {
+      "id": "governance",
+      "name": "Governance",
+      "about": "Vote on network changes",
+      "for_developers": false
+    },
+    {
+      "id": "ide",
+      "name": "Xian IDE",
+      "about": "Write and deploy contracts",
+      "for_developers": true
+    },
+    {
+      "id": "playground",
+      "name": "Playground",
+      "about": "Try contracts, no wallet needed",
+      "for_developers": true
+    },
+    {
+      "id": "hub",
+      "name": "Xian Hub",
+      "about": "Find ready-made contracts",
+      "for_developers": true
+    }
+  ],
+  "addresses": {}
+}

@@ -20,6 +20,7 @@ from . import staking_cli, upgrade_cli  # noqa: F401  (adds account upgrade)
 from .accounts_cli import PasswordFile, accounts, password_for, receive
 from .activity import Activity, Journal, by_sender, refresh_activity, reserve_signing
 from .agent_cli import agent, grants, inbox
+from .apps import show_apps
 from .chain import (
     Finality,
     Rpc,
@@ -185,6 +186,7 @@ app.add_typer(walletconnect, name="walletconnect")
 app.add_typer(contacts, name="contact")
 app.add_typer(networks, name="network")
 app.add_typer(tokens, name="token")
+app.command("apps")(show_apps)
 app.command()(receive)
 
 
