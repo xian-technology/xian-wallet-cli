@@ -178,7 +178,7 @@ def test_a_payment_that_never_arrives_blocks_for_ten_minutes(wallet, monkeypatch
     again = command(wallet, "send")
     tx_hash = wallet.submit(wallet.prepare(*again), lost=True)
     wallet.node.receipts.clear()
-    later = cli.now() + PENDING_SECONDS
+    later = wallet.rows()[0].timestamp + PENDING_SECONDS
     monkeypatch.setattr("xian_wallet_cli.activity.now", lambda: later - 1)
     assert wallet.prepare(*again, code=2)["code"] == "earlier_transaction_open"
     monkeypatch.setattr("xian_wallet_cli.activity.now", lambda: later)
