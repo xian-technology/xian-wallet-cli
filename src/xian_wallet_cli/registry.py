@@ -62,17 +62,28 @@ class Offer:
     open: bool
     price: str
     days: int
+    # None where the registry sells names for a period only.
+    forever_price: str | None
     # How much the registry may already take from the account.
     approved: str
+
+    def price_for(self, forever: bool) -> str:
+        if not forever:
+            return self.price
+        if self.forever_price is None:
+            raise WalletError("not_sold_forever", "This network sells names for a period only.")
+        return self.forever_price
 
 
 async def read_offer(node, account: str) -> Offer | None:
     price = await node.state(REGISTRY, "mint_price")
     if price is None:
         return None
+    forever_price = await node.state(REGISTRY, "forever_price")
     return Offer(
         open=await node.state(REGISTRY, "enabled") is True,
         price=read_amount(price),
         days=int(read_amount(await node.state(REGISTRY, "registration_period"))),
+        forever_price=None if forever_price is None else read_amount(forever_price),
         approved=read_amount(await node.state("currency", "approvals", account, REGISTRY) or 0),
     )

@@ -92,8 +92,14 @@ def payout_facts(record: dict) -> Facts:
 
 def name_review(plan: Proposal, facts: Facts | None) -> tuple[str, str, list[tuple[str, str]]]:
     title, paid = NAME_CALLS[plan.payload["function"]]
+    if plan.payload["function"] == "renew_name" and buys_forever(plan):
+        title = "Keep a name forever"
     details = (facts or PRICE_UNREADABLE).items() if paid else []
     return title, str(plan.payload["kwargs"].get("name")), list(details)
+
+
+def buys_forever(plan: Proposal) -> bool:
+    return plan.payload["kwargs"].get("forever") is True
 
 
 async def read_facts(node_factory, plan: Proposal) -> Facts:
@@ -141,7 +147,11 @@ async def read_payout(node, plan: Proposal) -> Facts:
 
 async def price_facts(node, plan: Proposal) -> Facts:
     offer = await read_offer(node, plan.sender)
-    return {"Price": f"{xian(offer.price)} for {days_text(offer.days)}"} if offer else {}
+    if offer is None:
+        return {}
+    forever = buys_forever(plan)
+    term = "forever" if forever else f"for {days_text(offer.days)}"
+    return {"Price": f"{xian(offer.price_for(forever))} {term}"}
 
 
 async def account_name(node, plan: Proposal) -> Facts:

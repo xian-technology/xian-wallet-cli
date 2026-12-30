@@ -6,6 +6,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+### Added
+
+- **A name can be yours forever.** `names register --forever` and `names renew --forever` buy a name
+  without an end for a single price, where the network offers it. `names find` shows both
+  prices, and `names show` which names are yours forever.
+
 ## 0.8.0 - 2026-12-30
 
 ### Added

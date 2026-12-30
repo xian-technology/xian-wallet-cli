@@ -360,12 +360,17 @@ never pays a stranger who has registered that word. Reviews also show the name t
 the recipient has chosen for itself, read from the node of whoever approves.
 
 ```sh
-xian-wallet names find alice --from primary      # free or taken, price and period
+xian-wallet names find alice --from primary      # free or taken, prices and period
 xian-wallet names register alice --from primary --out step1.json
 xian-wallet names show primary                   # your names and how long you have them
 xian-wallet names use alice --from primary --out use.json
 xian-wallet names renew alice --from primary --out renew1.json
 ```
+
+`register` buys the name for one period, which `find` shows as `days`. With
+`--forever` it never ends and costs `forever_price` once. `renew --forever` turns a
+name you have for a period into one forever, for the full price: paid time is not
+deducted. `forever_price` is `null` on a network that sells names for a period only.
 
 Registering and renewing take two proposals: an allowance for exactly the price,
 then the same command again with a new `--out` file. `operation` says which one it
@@ -374,7 +379,8 @@ and the command prepares a new allowance. `names use` chooses the name that othe
 see for your account.
 
 A new period starts with the block after it. Until then, `expires` is `null` and
-changes are refused with `name_starts_soon`. A node without a complete index can't
+changes are refused with `name_starts_soon`. A name without an end has `"forever"`
+there, starts at once and can't be renewed. A node without a complete index can't
 list all names. `complete` is then `false`, and `names find NAME --from ACCOUNT`
 adds a name of yours to the list. Pictures are set in the browser and mobile wallets.
 

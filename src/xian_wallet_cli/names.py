@@ -22,9 +22,13 @@ from .staking import Funds, date_text, read_funds, read_time
 names = typer.Typer(no_args_is_help=True, help="Get a name that others can pay you with.")
 Owner = Annotated[str, typer.Option("--from", help="Account that owns the name.")]
 Out = Annotated[Path, typer.Option(help="New proposal file.")]
+Forever = Annotated[
+    bool, typer.Option("--forever", help="Buy the name without an end, not for one period.")
+]
 Text = Annotated[str, typer.Argument(metavar="NAME")]
 
 type Standing = Literal["free", "own", "taken", "contract", "invalid"]
+type Expiry = int | Literal["forever"] | None
 type Operation = Literal["register", "renew", "use"]
 FUNCTIONS = {"register": "mint_name", "renew": "renew_name", "use": "set_primary_name"}
 SOON = 30 * 86_400
@@ -41,11 +45,11 @@ class OwnedName:
     name: str
     primary: bool
     # None for a block or two after a registration or renewal.
-    expires: int | None
+    expires: Expiry
 
     @property
     def expires_soon(self) -> bool:
-        return self.expires is not None and self.expires - now() <= SOON
+        return isinstance(self.expires, int) and self.expires - now() <= SOON
 
 
 def remember(store, name: str) -> None:
@@ -75,8 +79,11 @@ async def name_standing(node, text: str, account: str | None) -> tuple[Standing,
     return ("contract" if await node.functions(text.strip().lower()) else "free"), None
 
 
-async def expiry(node, name: str) -> int | None:
-    return read_time(await ask_registry(node, "expiry_of", name=name))
+async def expiry(node, name: str) -> Expiry:
+    end = read_time(await ask_registry(node, "expiry_of", name=name))
+    if end is None and await node.state(REGISTRY, "permanent", name) is True:
+        return "forever"
+    return end
 
 
 async def owned_names(node, store, account: str) -> tuple[list[OwnedName], bool]:
@@ -121,7 +128,9 @@ def show(ctx: typer.Context, account: str) -> None:
 
 
 def name_data(item: OwnedName) -> dict:
-    expires = None if item.expires is None else date_text(item.expires, "%Y-%m-%dT%H:%M:%SZ")
+    expires = item.expires
+    if isinstance(expires, int):
+        expires = date_text(expires, "%Y-%m-%dT%H:%M:%SZ")
     return {**asdict(item), "expires": expires}
 
 
@@ -129,6 +138,8 @@ def name_line(item: OwnedName) -> str:
     notes = ["your primary name"] if item.primary else []
     if item.expires is None:
         notes.append("starts with the next block")
+    elif item.expires == "forever":
+        notes.append("yours forever")
     else:
         notes.append(f"yours until {date_text(item.expires)}")
     if item.expires_soon:
@@ -161,21 +172,26 @@ def find(
             "account": owner,
             "price": offer.price,
             "days": offer.days,
+            "forever_price": offer.forever_price,
             "open": offer.open,
         }
     )
 
 
 @names.command()
-def register(ctx: typer.Context, name: Text, sender: Owner, out: Out) -> None:
+def register(
+    ctx: typer.Context, name: Text, sender: Owner, out: Out, forever: Forever = False
+) -> None:
     """Prepare the exact allowance for the price, then the registration."""
-    save_change(ctx, "register", name, sender, out)
+    save_change(ctx, "register", name, sender, out, forever)
 
 
 @names.command()
-def renew(ctx: typer.Context, name: Text, sender: Owner, out: Out) -> None:
-    """Prepare the exact allowance for the price, then one more period."""
-    save_change(ctx, "renew", name, sender, out)
+def renew(
+    ctx: typer.Context, name: Text, sender: Owner, out: Out, forever: Forever = False
+) -> None:
+    """Prepare the exact allowance for the price, then one more period or the name forever."""
+    save_change(ctx, "renew", name, sender, out, forever)
 
 
 @names.command()
@@ -184,16 +200,18 @@ def use(ctx: typer.Context, name: Text, sender: Owner, out: Out) -> None:
     save_change(ctx, "use", name, sender, out)
 
 
-def save_change(ctx, operation: Operation, text: str, sender: str, out: Path) -> None:
+def save_change(
+    ctx, operation: Operation, text: str, sender: str, out: Path, forever: bool = False
+) -> None:
     address = resolve_address(ctx, sender)
     node, store = ctx.obj.node(), ctx.obj.store
-    name, offer, plan = asyncio.run(prepare_change(node, store, address, operation, text))
+    name, offer, plan = asyncio.run(prepare_change(node, store, address, operation, text, forever))
     write_new(out, plan.model_dump_json() + "\n")
     allowing = plan.function == "approve"
     data = {
         "operation": "allow" if allowing else operation,
         "name": name,
-        **({} if operation == "use" else {"price": offer.price, "days": offer.days}),
+        **({} if operation == "use" else paid_terms(offer, forever)),
         "proposal_file": str(out),
         "next": "Approve and submit this proposal."
         + (
@@ -210,16 +228,23 @@ def save_change(ctx, operation: Operation, text: str, sender: str, out: Path) ->
         typer.echo(data["next"])
 
 
+def paid_terms(offer: Offer, forever: bool) -> dict:
+    return {"price": offer.price_for(forever), "days": None if forever else offer.days}
+
+
 async def prepare_change(
-    node, store, account: str, operation: Operation, text: str
+    node, store, account: str, operation: Operation, text: str, forever: bool = False
 ) -> tuple[str, Offer, CallPlan]:
     network = await node.identity()
     offer = await require_offer(node, account)
+    price = "0" if operation == "use" else offer.price_for(forever)
     standing, _ = await name_standing(node, text, account)
     if standing == "invalid":
         await resolve_name(node, text)
     name = text.strip().lower()
-    call = (REGISTRY, FUNCTIONS[operation], {"name": name})
+    # Older registries do not know the choice, so only the unusual one is named.
+    kwargs = {"name": name, **({"forever": True} if forever else {})}
+    call = (REGISTRY, FUNCTIONS[operation], kwargs)
     # Before the allowance: a change that went through has used it up.
     await require_unrepeated(
         node,
@@ -232,7 +257,6 @@ async def prepare_change(
         remember(store, name)
     else:
         await require_ready(node, name, standing, account, operation)
-    price = "0" if operation == "use" else offer.price
     if units(offer.approved) < units(price):
         call = ("currency", "approve", {"amount": {"__fixed__": price}, "to": REGISTRY})
     async with node.client as client:
@@ -265,7 +289,10 @@ def require_free(name: str, standing: Standing, offer: Offer) -> None:
 async def require_ready(node, name: str, standing: Standing, account: str, operation) -> None:
     if standing != "own":
         raise WalletError("not_your_name", f"This account does not have the name {name}.")
-    if await expiry(node, name) is None:
+    end = await expiry(node, name)
+    if end == "forever" and operation == "renew":
+        raise WalletError("yours_forever", f"The name {name} is yours forever.")
+    if end is None:
         raise WalletError(
             "name_starts_soon", "The period of this name starts with the next block. Try again."
         )

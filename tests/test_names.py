@@ -39,6 +39,7 @@ class Node(OldNetwork):
         self.expiries = {"mine": chain_time(LATER), "older": chain_time(SOON)}
         self.primary = {BOB: "bobby", ME: "mine"}
         self.terms = {"enabled": True, "mint_price": 12, "registration_period": 365}
+        self.terms["forever_price"], self.permanent = 60, set()
         self.balance, self.approved = ContractingDecimal("100"), None
         self.known, self.index, self.down = True, True, False
         self.received, self.rows, self.nonces = ["older", "gone"], {}, 0
@@ -82,6 +83,8 @@ class Node(OldNetwork):
     async def get_state(self, contract, variable, *keys):
         if contract == "_accounts":
             return None
+        if contract == REGISTRY and variable == "permanent":
+            return True if keys[0] in self.permanent else None
         if contract == REGISTRY:
             return self.terms.get(variable) if self.known else None
         if (contract, variable) == ("currency", "approvals"):
@@ -256,6 +259,7 @@ def test_finds_out_what_a_name_is(wallet, text, standing, address):
     data = wallet.run("names", "find", text, "--from", "me")
     assert (data["standing"], data["account"]) == (standing, address)
     assert (data["price"], data["days"], data["open"]) == ("12", 365, True)
+    assert data["forever_price"] == "60"
 
 
 def test_a_network_without_a_registry(wallet):
@@ -286,12 +290,55 @@ def test_paying_for_a_name_takes_exactly_the_price_in_two_steps(wallet, step, na
     assert (plan["contract"], plan["function"], plan["kwargs"]) == (
         REGISTRY, function, {"name": name},
     )  # fmt: skip
+    assert data["review"]["title"] == f"{step.title()} a name"
     # Whoever approves it sees the price of their own node.
     fields = data["review"]["fields"]
     assert fields["Price"] == "12 XIAN for 365 days"
     # The price has risen: the allowance no longer covers it.
     wallet.node.terms["mint_price"] = 13
     assert wallet.prepare(*args)[1]["kwargs"]["amount"] == {"__fixed__": "13"}
+
+
+@pytest.mark.parametrize(
+    "step, name, function, title",
+    [("register", "free1", "mint_name", "Register a name"),
+     ("renew", "mine", "renew_name", "Keep a name forever")],
+)  # fmt: skip
+def test_a_name_can_be_bought_forever(wallet, step, name, function, title):
+    args = ("names", step, name, "--from", "me", "--forever")
+    wallet.node.balance = ContractingDecimal("200")
+    # An allowance for one period is not enough.
+    wallet.node.approved = ContractingDecimal("12")
+    data, plan = wallet.prepare(*args)
+    assert (data["operation"], data["price"], data["days"]) == ("allow", "60", None)
+    assert plan["kwargs"] == {"amount": {"__fixed__": "60"}, "to": REGISTRY}
+    wallet.node.approved = ContractingDecimal("60")
+    data, plan = wallet.prepare(*args)
+    assert (plan["function"], plan["kwargs"]) == (function, {"name": name, "forever": True})
+    assert data["review"]["title"] == title
+    assert data["review"]["fields"]["Price"] == "60 XIAN forever"
+
+
+def test_a_name_that_is_yours_forever_has_nothing_to_renew(wallet):
+    wallet.node.permanent, wallet.node.expiries = {"older"}, {}
+    names = wallet.run("names", "show", "me")["names"]
+    assert [(item["expires"], item["expires_soon"]) for item in names] == [
+        (None, False),
+        ("forever", False),
+    ]
+    assert "older  yours forever" in wallet.text("names", "show", "me")
+    for choice in ((), ("--forever",)):
+        error = wallet.prepare("names", "renew", "older", "--from", "me", *choice, code=2)
+        assert error["code"] == "yours_forever"
+    wallet.prepare("names", "use", "older", "--from", "me")
+
+
+def test_a_network_that_sells_names_for_a_period_only(wallet):
+    del wallet.node.terms["forever_price"]
+    assert wallet.run("names", "find", "free1")["forever_price"] is None
+    args = ("names", "register", "free1", "--from", "me")
+    assert wallet.prepare(*args, "--forever", code=2)["code"] == "not_sold_forever"
+    wallet.prepare(*args)
 
 
 def test_choosing_the_name_to_be_shown_with(wallet):
@@ -385,6 +432,20 @@ def test_the_review_warns_when_the_price_cannot_be_read(wallet):
     review = wallet.run("preview", str(out))["review"]
     assert (review["title"], review["summary"]) == ("Register a name", "free1")
     assert "couldn't read the price" in review["fields"]["Warning"]
+
+
+def test_the_price_of_a_period_is_never_shown_for_forever(wallet):
+    from xian_wallet_cli.domain import CallPlan
+    from xian_wallet_cli.review_facts import facts_now
+
+    plan = CallPlan(
+        network=NETWORK, sender=ME, nonce=0, chi_estimate=1, chi_limit=1, created_at=1,
+        expires_at=2, contract=REGISTRY, function="mint_name",
+        kwargs={"name": "free1", "forever": True},
+    )  # fmt: skip
+    assert facts_now(lambda: wallet.node, plan) == {"Price": "60 XIAN forever"}
+    del wallet.node.terms["forever_price"]
+    assert facts_now(lambda: wallet.node, plan) == {}
 
 
 def test_the_full_screen_wallet_shows_the_primary_name(wallet, monkeypatch):
