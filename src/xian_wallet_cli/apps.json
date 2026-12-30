@@ -13,6 +13,12 @@
       "for_developers": false
     },
     {
+      "id": "names",
+      "name": "Xian Names",
+      "about": "Get a name people can pay",
+      "for_developers": false
+    },
+    {
       "id": "pixelsnek",
       "name": "PixelSnek",
       "about": "Draw, mint and trade NFTs",
@@ -53,6 +59,7 @@
     "xian-mainnet-1": {
       "snakx": "https://dex.xian.technology",
       "dao": "https://dao.xian.technology",
+      "names": "https://names.xian.technology",
       "pixelsnek": "https://nft.xian.technology",
       "bridge": "https://bridge.xian.technology",
       "governance": "https://gov.xian.technology",
