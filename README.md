@@ -231,6 +231,10 @@ uv run pytest
 node --test tests/walletconnect.test.mjs
 ```
 
+`tests/test_account_setup.py` walks every way to an account, from an empty wallet to
+a payment: new, recovery phrase, private key, backup file, file of one account, no network.
+The other two wallets have the same file. Extend all three when the setup changes.
+
 `uv run --locked xian-wallet --help` runs the wallet from the checkout.
 
 ## Related Docs
