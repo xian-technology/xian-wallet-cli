@@ -10,13 +10,33 @@ test("only reviewed chains and methods are permitted", () => {
     { requiredNamespaces: { xian: { chains: [chain], methods: ["xian_sendCall"], events: ["disconnect"] } } },
     chain, account,
   );
-  assert.equal(permits({ namespaces }, chain, account, chain, "xian_sendCall"), true);
-  assert.equal(permits({ namespaces }, chain, account, chain, "xian_signMessage"), false);
-  assert.equal(permits({ namespaces }, chain, account, "xian:other", "xian_sendCall"), false);
-  assert.equal(permits({ namespaces, expiry: 1 }, chain, account, chain, "xian_sendCall"), false);
-  assert.equal(permits({ namespaces }, chain, "b".repeat(64), chain, "xian_sendCall"), false);
+  assert.equal(permits({ namespaces }, chain, account, chain, { method: "xian_sendCall" }), true);
+  assert.equal(permits({ namespaces }, chain, account, chain, { method: "xian_signMessage" }), false);
+  assert.equal(permits({ namespaces }, chain, account, "xian:other", { method: "xian_sendCall" }), false);
+  assert.equal(permits({ namespaces, expiry: 1 }, chain, account, chain, { method: "xian_sendCall" }), false);
+  assert.equal(permits({ namespaces }, chain, "b".repeat(64), chain, { method: "xian_sendCall" }), false);
   assert.throws(() => reviewedNamespaces({ requiredNamespaces: { xian: { chains: [chain], methods: ["unknown"] } } }, chain, account));
   assert.throws(() => reviewedNamespaces({ requiredNamespaces: { eip155: { chains: ["eip155:1"], methods: ["eth_sendTransaction"] } } }, chain, account));
+});
+
+test("a request must still be current and name the paired sender", () => {
+  const methods = ["xian_sendCall", "xian_prepareTransaction"];
+  const session = { namespaces: { xian: { accounts: [`${chain}:${account}`], methods } } };
+  for (const method of methods) {
+    for (const params of [{ intent: {} }, [{ intent: {} }]]) {
+      const fields = Array.isArray(params) ? params[0] : params;
+      const allowed = (expiryTimestamp) =>
+        permits(session, chain, account, chain, { method, params, expiryTimestamp });
+      assert.equal(allowed(), true);
+      fields.intent.expectedSender = account;
+      assert.equal(allowed(Math.floor(Date.now() / 1000) + 60), true);
+      for (const expired of [1, null, "invalid"]) assert.equal(allowed(expired), false);
+      for (const sender of ["b".repeat(64), "", null]) {
+        fields.intent.expectedSender = sender;
+        assert.equal(allowed(), false);
+      }
+    }
+  }
 });
 
 test("a scope the WalletConnect SDK moved to optional is reviewed", () => {

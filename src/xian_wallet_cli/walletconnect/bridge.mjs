@@ -78,7 +78,7 @@ async function withFiles(callback) {
 }
 
 function checkIntent(intent) {
-  if (!intent || (intent.chainId && intent.chainId !== chainId)) {
+  if (!intent || (intent.chainId !== undefined && intent.chainId !== chainId)) {
     throw new Error("The requested call is on a different network.");
   }
   if (!/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(intent.contract)
@@ -108,9 +108,12 @@ async function draftPayload(payload, file) {
   return cli(["prepare-payload", file("payload.json"), "--out", file("proposal.json")]);
 }
 
-async function signTransaction(draft, file, broadcast) {
+async function signTransaction(draft, file, broadcast, checkSession) {
   const proof = file("approval.json");
+  checkSession();
   await cli(["approve", file("proposal.json"), "--account", accountName, "--out", proof, "--textual"], true);
+  // The request may have expired or the session ended during terminal review.
+  checkSession();
   if (!broadcast) {
     const { transaction_signature } = JSON.parse(await readFile(proof, "utf8"));
     return { payload: draft.payload, metadata: { signature: transaction_signature } };
@@ -118,8 +121,18 @@ async function signTransaction(draft, file, broadcast) {
   return submission(await cli(["submit", file("proposal.json"), "--approval", proof]));
 }
 
-async function handle({ method, params }) {
-  const fields = Array.isArray(params) ? params[0] : params;
+async function signMessage(message, checkSession) {
+  if (typeof message !== "string") throw new Error("A UTF-8 message is required.");
+  return withFiles(async (file) => {
+    await writeFile(file("message.txt"), message, { mode: 0o600 });
+    await cli(["message", "sign", file("message.txt"), "--account", accountName, "--out", file("signed.json")], true);
+    const { signature } = JSON.parse(await readFile(file("signed.json"), "utf8"));
+    checkSession();
+    return signature;
+  });
+}
+
+async function handle({ method, params }, checkSession) {
   switch (method) {
     case "xian_accounts":
     case "xian_requestAccounts":
@@ -131,22 +144,24 @@ async function handle({ method, params }) {
         locked: true, capabilities: { getWalletInfo: true, prepareTransaction: true,
           signMessage: true, signTransaction: true, sendTransaction: true,
           sendCall: true, switchChain: false, watchAsset: false } };
+    default:
+      return handleOperation(method, Array.isArray(params) ? params[0] : params, checkSession);
+  }
+}
+
+async function handleOperation(method, fields = {}, checkSession) {
+  switch (method) {
     case "xian_signMessage":
-      if (typeof fields?.message !== "string") throw new Error("A UTF-8 message is required.");
-      return withFiles(async (file) => {
-        await writeFile(file("message.txt"), fields.message, { mode: 0o600 });
-        await cli(["message", "sign", file("message.txt"), "--account", accountName, "--out", file("signed.json")], true);
-        return JSON.parse(await readFile(file("signed.json"), "utf8")).signature;
-      });
+      return signMessage(fields.message, checkSession);
     case "xian_prepareTransaction":
-      return withFiles(async (file) => ({ payload: (await draftIntent(fields?.intent, file)).payload }));
+      return withFiles(async (file) => ({ payload: (await draftIntent(fields.intent, file)).payload }));
     case "xian_signTransaction":
     case "xian_sendTransaction":
       return withFiles(async (file) => signTransaction(
-        await draftPayload(fields?.tx?.payload ?? fields?.tx, file), file, method === "xian_sendTransaction",
+        await draftPayload(fields.tx?.payload ?? fields.tx, file), file, method === "xian_sendTransaction", checkSession,
       ));
     case "xian_sendCall":
-      return withFiles(async (file) => signTransaction(await draftIntent(fields?.intent, file), file, true));
+      return withFiles(async (file) => signTransaction(await draftIntent(fields.intent, file), file, true, checkSession));
     default:
       throw new Error("WalletConnect method is unavailable.");
   }
@@ -165,16 +180,21 @@ kit.on("session_proposal", ({ id, params }) => serial(async () => {
 }));
 
 kit.on("session_request", ({ id, topic, params }) => serial(async () => {
-  const session = kit.getActiveSessions()[topic];
-  const allowed = permits(session, chain, address, params.chainId, params.request.method);
+  function checkSession() {
+    const session = kit.getActiveSessions()[topic];
+    if (!permits(session, chain, address, params.chainId, params.request)) {
+      throw new Error("The request exceeds the permitted session scope.");
+    }
+    return session;
+  }
   const response = { jsonrpc: "2.0", id };
   try {
-    if (!allowed) throw new Error("The request exceeds the permitted session scope.");
+    const session = checkSession();
     if (["xian_signMessage", "xian_signTransaction", "xian_sendCall", "xian_sendTransaction"].includes(params.request.method)) {
       const peer = shown(session.peer?.metadata?.url);
       process.stderr.write("WalletConnect request from " + peer + " via " + params.request.method + "\n");
     }
-    response.result = await handle(params.request);
+    response.result = await handle(params.request, checkSession);
   } catch {
     response.error = { code: 5000, message: "Wallet did not authorize or complete the request." };
   }

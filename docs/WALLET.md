@@ -406,8 +406,10 @@ run `walletconnect pair --account ACCOUNT --network PROFILE`. Pairing
 requests identify scope, chain and account. Terminal confirmation is
 required to connect and to sign each write. The app pairs for one selected
 chain and account. The scope includes account reads, message signing, and
-preparing, signing or sending transactions and contract calls. Ctrl+C
-disconnects the active sessions.
+preparing, signing or sending transactions and contract calls. A site's
+`expectedSender` must match the paired account. The wallet checks the session
+and request expiry again after terminal review, before it releases the
+signature or submits the transaction. Ctrl+C disconnects the active sessions.
 
 ## x402 payments
 

@@ -44,11 +44,23 @@ export function reviewedNamespaces(proposal, chain, account) {
   return { xian: { accounts: [`${chain}:${account}`], chains: [chain], methods: [...methods], events: [...events] } };
 }
 
-export function permits(session, chain, account, requestChain, method) {
-  if (Number.isFinite(session?.expiry) && session.expiry <= Date.now() / 1000) return false;
-  const scope = session?.namespaces?.xian;
-  return requestChain === chain && supported.has(method)
-    && Boolean(scope?.methods.includes(method) && scope.accounts.includes(`${chain}:${account}`));
+const current = (expiry) => expiry === undefined || (Number.isFinite(expiry) && expiry > Date.now() / 1000);
+
+function matchesSender({ method, params }, account) {
+  if (method !== "xian_sendCall" && method !== "xian_prepareTransaction") return true;
+  const fields = Array.isArray(params) ? params[0] : params;
+  const expected = fields?.intent?.expectedSender;
+  return expected === undefined || expected === account;
+}
+
+export function permits(session, chain, account, requestChain, request) {
+  const { method, expiryTimestamp } = request;
+  if (!current(session?.expiry) || !current(expiryTimestamp) || !matchesSender(request, account)) return false;
+  return requestChain === chain && inScope(session?.namespaces?.xian, method, `${chain}:${account}`);
+}
+
+function inScope(scope, method, account) {
+  return supported.has(method) && Boolean(scope?.methods.includes(method) && scope.accounts.includes(account));
 }
 
 // Site text for one terminal line, without characters that steer or reorder it.

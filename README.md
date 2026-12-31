@@ -170,6 +170,12 @@ others could relay, so keep it on the owner's machine until it is approved and
 submitted. The node must serve an enabled MatRiCT+ pool. See
 [private XIAN recovery](https://github.com/xian-technology/xian-wallet-cli/blob/main/docs/WALLET.md#private-xian).
 
+### WalletConnect
+
+WalletConnect checks the site's expected sender against the paired account.
+If a request expires or the session ends while you review it, the wallet
+withholds the signature and stops before submission.
+
 ## Agent Approvals
 
 An agent prepares a proposal and hands it to the trusted signer with
