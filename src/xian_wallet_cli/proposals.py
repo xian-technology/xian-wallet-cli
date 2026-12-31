@@ -40,8 +40,9 @@ async def everything(rpc, sender: str, recipient: str, token: str, chi_limit: in
         funds = await read_funds(client, sender)
     held = units(funds.balance)
     if chi_limit is None:
-        # A part of it costs the same, up to one chi for a longer amount.
-        part = transfer_call(sender, recipient, decimal_text(max(held // 2, 1)), 0)
+        # Even half the balance may leave too little for the fee. Simulate
+        # the smallest amount we can suggest, then allow for a longer amount.
+        part = transfer_call(sender, recipient, decimal_text(SHOWN_STEP), 0)
         chi_limit = supplied_chi(await rpc.estimate(part), "currency", "transfer") + 1
     fee = funds.fee(chi_limit)
     if held - fee < SHOWN_STEP:

@@ -13,6 +13,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   prices, and `names show` which names are yours forever.
 - `xian-wallet apps` lists Xian Names (`names.xian.technology`).
 
+### Fixed
+
+- `--amount max` can send XIAN when more than half the balance is needed for the fee.
+
 ## 0.8.0 - 2026-12-30
 
 ### Added

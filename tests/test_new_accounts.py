@@ -659,6 +659,13 @@ def test_everything_can_be_sent_without_working_out_the_fee(wallet, monkeypatch)
     plan = json.loads(wallet.prepare(amount="max").read_text())
     # 302 chi are supplied, and a longer amount can cost one more.
     assert (plan["amount"], plan["chi_limit"]) == ("69.51745678", 302)
+    # Even half a XIAN plus the fee would be too much. A smaller transfer fits.
+    wallet.chain.balances[NEW] = ContractingDecimal("1")
+    plan = json.loads(wallet.prepare(amount="max").read_text())
+    assert (plan["amount"], plan["chi_limit"]) == ("0.394", 302)
+    wallet.chain.balances[NEW] = ContractingDecimal("0.60600001")
+    assert json.loads(wallet.prepare(amount="max").read_text())["amount"] == "0.00000001"
+    wallet.chain.balances[NEW] = ContractingDecimal("70.123456789")
     token = wallet.path / "token.plan"
     wallet.run("send", "--from", "me", "--to", BOB, "--token", "con_token", "--amount", "max",
                "--out", token)  # fmt: skip
