@@ -28,15 +28,29 @@ def bridge_home(store) -> Path:
     return directory.resolve()
 
 
+def transport_files() -> dict[str, bytes]:
+    resources = files("xian_wallet_cli").joinpath("walletconnect")
+    names = ("package.json", "package-lock.json", "policy.mjs", "bridge.mjs")
+    return {name: resources.joinpath(name).read_bytes() for name in names}
+
+
+def transport_current(directory: Path) -> bool:
+    try:
+        return all(
+            (directory / name).read_bytes() == data for name, data in transport_files().items()
+        )
+    except OSError:
+        return False
+
+
 @walletconnect.command()
 def setup(ctx: typer.Context) -> None:
     """Install the pinned optional Node transport into the wallet home."""
     if not shutil.which("npm"):
         raise WalletError("npm_required", "Install Node.js 22 or later to use WalletConnect.")
     directory = bridge_home(ctx.obj.store)
-    resources = files("xian_wallet_cli").joinpath("walletconnect")
-    for name in ("package.json", "package-lock.json", "policy.mjs", "bridge.mjs"):
-        (directory / name).write_bytes(resources.joinpath(name).read_bytes())
+    for name, data in transport_files().items():
+        (directory / name).write_bytes(data)
     result = subprocess.run(
         ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         cwd=directory,
@@ -75,6 +89,11 @@ def pair(
     executable = shutil.which("xian-wallet")
     if not shutil.which("node") or not executable or not (directory / "node_modules").is_dir():
         raise WalletError("walletconnect_unavailable", "Run xian-wallet walletconnect setup first.")
+    if not transport_current(directory):
+        raise WalletError(
+            "walletconnect_outdated",
+            "WalletConnect needs an update. Run xian-wallet walletconnect setup again.",
+        )
     if not os.environ.get("XIAN_WALLETCONNECT_PROJECT_ID"):
         raise WalletError("walletconnect_project_required", "Set XIAN_WALLETCONNECT_PROJECT_ID.")
     uri = (

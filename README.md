@@ -172,7 +172,9 @@ submitted. The node must serve an enabled MatRiCT+ pool. See
 
 ### WalletConnect
 
-WalletConnect checks the site's expected sender against the paired account.
+If a CLI update changes the transport files, run `xian-wallet walletconnect setup`
+again before pairing. WalletConnect checks the site's expected sender against
+the paired account.
 If a request expires or the session ends while you review it, the wallet
 withholds the signature and stops before submission.
 

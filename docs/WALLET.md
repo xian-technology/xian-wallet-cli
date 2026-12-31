@@ -402,8 +402,9 @@ envelope. `message verify MESSAGE_FILE signature.json` verifies it locally.
 
 Install the optional transport with `walletconnect setup` on Node.js 22 or
 later, set `XIAN_WALLETCONNECT_PROJECT_ID` to your Reown project ID, and
-run `walletconnect pair --account ACCOUNT --network PROFILE`. Pairing
-requests identify scope, chain and account. Terminal confirmation is
+run `walletconnect pair --account ACCOUNT --network PROFILE`. If a wallet
+update changes the bridge or its dependencies, pairing asks you to run
+`walletconnect setup` again. Pairing requests identify scope, chain and account. Terminal confirmation is
 required to connect and to sign each write. The app pairs for one selected
 chain and account. The scope includes account reads, message signing, and
 preparing, signing or sending transactions and contract calls. A site's

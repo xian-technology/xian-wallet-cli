@@ -636,8 +636,31 @@ def test_a_site_gets_the_address_of_its_network(wallet, monkeypatch):
         "xian_wallet_cli.walletconnect_cli.subprocess.run",
         lambda args, **_options: started.append(args) or SimpleNamespace(returncode=0),
     )
-    result = wallet.invoke("walletconnect", "pair", "--account", "me", "--network", "main",
-                           "--uri-file", wallet.path / "uri")  # fmt: skip
+
+    def pair():
+        return wallet.invoke("walletconnect", "pair", "--account", "me", "--network", "main",
+                             "--uri-file", wallet.path / "uri")  # fmt: skip
+
+    wallet.run("walletconnect", "setup")
+    started.clear()
+    directory = wallet.store.home / "walletconnect"
+    for filename in ("policy.mjs", "bridge.mjs", "package.json", "package-lock.json"):
+        path = directory / filename
+        original = path.read_bytes()
+        path.write_text("earlier release")
+        result = pair()
+        assert result.exit_code == 2 and "walletconnect setup" in " ".join(result.output.split()), (
+            result.output
+        )
+        assert started == []
+        path.write_bytes(original)
+
+    (directory / "policy.mjs").unlink()
+    assert pair().exit_code == 2
+    assert started == []
+    wallet.run("walletconnect", "setup")
+    started.clear()
+    result = pair()
     assert result.exit_code == 0, result.output
     assert started[0][-3:-1] == ["me", NEW]
 

@@ -17,7 +17,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 - WalletConnect checks a site's expected sender before preparing or sending
   a call. Expired requests and sessions that end during terminal review can
-  no longer return a signature or submit a transaction.
+  no longer return a signature or submit a transaction. Pairing asks you to
+  rerun setup when the installed transport files are out of date.
 - Transfers and swaps stop if the network changes between looking up a name, balance or quote
   and preparing the proposal. This includes networks with the same chain ID and a different first block.
 - `--amount max` can send XIAN when more than half the balance is needed for the fee.
