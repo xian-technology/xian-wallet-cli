@@ -135,6 +135,18 @@ def wallet(tmp_path, monkeypatch):
 LINE = ((XIAN, A, 1000, 1000), (A, B, 1000, 1000), (B, C, 1000, 1000))
 
 
+def test_a_quote_must_belong_to_the_network_of_the_proposal(wallet):
+    node = wallet.use(Node(*LINE))
+    restarted = NETWORK.model_copy(update={"first_block_hash": "B" * 64})
+    networks = iter([NETWORK])
+
+    async def identity():
+        return next(networks, restarted)
+
+    node.identity = identity
+    assert wallet.prepare(XIAN, C, code=2)["code"] == "network_mismatch"
+
+
 def test_swaps_over_several_pools(wallet):
     wallet.use(Node(*LINE))
     quote = wallet.quote(XIAN, C)

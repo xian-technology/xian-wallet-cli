@@ -16,7 +16,7 @@ from .addresses import address_here
 from .domain import Address, Contract, WalletError, exact_amount
 from .files import write_new
 from .permissions import decimal_text, units
-from .profiles import resolve_address
+from .profiles import resolve_address, transfer_inputs
 from .proposals import prepare_call
 from .routes import ROUTER, best_route
 from .staking import read_amount
@@ -35,13 +35,15 @@ def save_proposal(ctx, plan, out):
     ctx.obj.plan(plan)
 
 
-async def swap_quote(node, token_in, token_out, amount, sender):
+def swap_amount(token_in: str, token_out: str, amount: str) -> str:
     for contract in (token_in, token_out):
         TypeAdapter(Contract).validate_python(contract)
     if token_in == token_out:
         raise WalletError("invalid_pair", "Use two different token contracts.")
-    amount = exact_amount(amount)
-    await node.identity()
+    return exact_amount(amount)
+
+
+async def swap_quote(node, token_in, token_out, amount, sender):
     fee = await node.call(ROUTER, "getTradeFeeBps", {"account": sender})
     async with node.client as client:
         route = await best_route(client, token_in, token_out, amount, int(read_amount(fee)))
@@ -111,10 +113,12 @@ def quote(
     sender: Annotated[str, typer.Option("--from")],
 ) -> None:
     """Quote the best route over at most three pools for a specific account."""
+    amount = swap_amount(token_in, token_out, amount)
     address = resolve_address(ctx, sender)
     node = ctx.obj.node()
 
     async def read():
+        await node.identity()
         quoted = await swap_quote(node, token_in, token_out, amount, address)
         try:
             return await after_token_fees(node, quoted, address)
@@ -140,9 +144,9 @@ def prepare_swap(
     expires_in: Annotated[int, typer.Option(min=30, max=900)] = 300,
 ) -> None:
     """Prepare a swap over the best route after its exact allowance is on-chain."""
-    node = ctx.obj.node()
-    address = resolve_address(ctx, sender)
-    recipient_address = resolve_address(ctx, recipient, "contact")
+    amount = swap_amount(token_in, token_out, amount)
+    inputs = transfer_inputs(ctx, sender, recipient, reads_chain=True)
+    node, address = inputs.node, inputs.sender
 
     async def draft():
         quoted = await swap_quote(node, token_in, token_out, amount, address)
@@ -154,9 +158,17 @@ def prepare_swap(
             )
         quoted = await after_token_fees(node, quoted, address)
         bound = minimum_output(quoted["quoted_output"], slippage_bps)
-        args = swap_arguments(quoted, bound, recipient_address, expires_in)
+        args = swap_arguments(quoted, bound, inputs.recipient, expires_in)
         return await prepare_call(
-            node, ctx.obj.store, address, ROUTER, SWAP, args, None, expires_in
+            node,
+            ctx.obj.store,
+            address,
+            ROUTER,
+            SWAP,
+            args,
+            None,
+            expires_in,
+            expected_network=inputs.network,
         )
 
     save_proposal(ctx, asyncio.run(draft()), out)
@@ -217,15 +229,17 @@ def transfer_nft(
     out: Annotated[Path, typer.Option()],
 ) -> None:
     """Prepare a reviewed XSC-0005 NFT transfer."""
+    inputs = transfer_inputs(ctx, sender, recipient)
     call = prepare_call(
-        ctx.obj.node(),
+        inputs.node,
         ctx.obj.store,
-        resolve_address(ctx, sender),
+        inputs.sender,
         collection,
         "transfer",
-        {"token_id": token_id, "to": resolve_address(ctx, recipient, "contact")},
+        {"token_id": token_id, "to": inputs.recipient},
         None,
         300,
+        expected_network=inputs.network,
     )
     save_proposal(ctx, asyncio.run(call), out)
 

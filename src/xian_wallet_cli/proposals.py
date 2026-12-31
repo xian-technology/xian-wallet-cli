@@ -54,6 +54,14 @@ async def everything(rpc, sender: str, recipient: str, token: str, chi_limit: in
     return decimal_text((held - fee) // SHOWN_STEP * SHOWN_STEP)
 
 
+async def preparation_network(rpc: TransferNetwork, expected: Network | None) -> Network:
+    """Check inputs read earlier before sending the proposed call to the simulator."""
+    network = await rpc.identity()
+    if expected is not None and network != expected:
+        raise WalletError("network_mismatch", "The network changed during preparation.")
+    return network
+
+
 async def prepare_transfer(
     rpc: TransferNetwork,
     store: Store,
@@ -62,11 +70,13 @@ async def prepare_transfer(
     amount: str,
     chi_limit: int | None,
     ttl: int,
+    *,
+    expected_network: Network | None = None,
 ) -> Plan:
     sender = _ADDRESS.validate_python(sender.strip().lower())
     recipient = _ADDRESS.validate_python(recipient.strip().lower())
     amount = exact_amount(amount.strip())
-    network = await rpc.identity()
+    network = await preparation_network(rpc, expected_network)
     call = transfer_call(sender, recipient, amount, 0)
     await require_unrepeated(rpc, store, network, call)
     call["nonce"] = nonce = await rpc.nonce(sender)
@@ -87,12 +97,13 @@ async def prepare_call(
     ttl: int,
     *,
     pool_id: str | None = None,
+    expected_network: Network | None = None,
 ) -> CallPlan:
     sender = _ADDRESS.validate_python(sender.strip().lower())
     contract = TypeAdapter(Contract).validate_python(contract)
     function = TypeAdapter(Function).validate_python(function)
     kwargs = exact_call_kwargs(contract, function, kwargs)
-    network = await rpc.identity()
+    network = await preparation_network(rpc, expected_network)
     call = dict(sender=sender, contract=contract, function=function, kwargs=kwargs)
     await require_unrepeated(rpc, store, network, call)
     call["nonce"] = await rpc.nonce(sender)

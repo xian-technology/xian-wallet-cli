@@ -154,6 +154,37 @@ def test_paying_a_name_binds_the_full_address(wallet):
     assert wallet.prepare(*PAY, "@bob")[1]["recipient"] == EVE
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        (*PAY, "@bob"),
+        (*PAY, "@bob", "--token", "con_gold"),
+        ("nft", "transfer", "con_art", "7", "--from", "me", "--to", "@bob"),
+    ],
+)
+def test_a_name_must_belong_to_the_network_of_the_proposal(wallet, command):
+    resolve = wallet.node.call
+    estimates = []
+
+    async def estimate(payload):
+        estimates.append(payload)
+        return 1_000
+
+    async def restarted():
+        return Network(chain_id=NETWORK.chain_id, first_block_hash="B" * 64)
+
+    async def call(contract, function, kwargs, **options):
+        answer = await resolve(contract, function, kwargs, **options)
+        if function == "resolve":
+            wallet.node.identity = restarted
+        return answer
+
+    wallet.node.call = call
+    wallet.node.estimate = estimate
+    assert wallet.prepare(*command, code=2)["code"] == "network_mismatch"
+    assert not estimates
+
+
 def test_says_which_account_the_name_stands_for(wallet):
     out = str(wallet.path / "x")
     shown = wallet.text(*PAY, "@bob", "--out", out).replace("\n", "").replace(" ", "")

@@ -15,6 +15,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- Transfers and swaps stop if the network changes between looking up a name, balance or quote
+  and preparing the proposal. This includes networks with the same chain ID and a different first block.
 - `--amount max` can send XIAN when more than half the balance is needed for the fee.
 
 ## 0.8.0 - 2026-12-30

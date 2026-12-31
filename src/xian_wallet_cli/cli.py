@@ -57,6 +57,7 @@ from .profiles import (
     resolve_address,
     resolve_rpc,
     tokens,
+    transfer_inputs,
 )
 from .proposals import EVERYTHING, everything, prepare_call, prepare_payload, prepare_transfer
 from .review_facts import facts_now, needs_person
@@ -321,19 +322,33 @@ def prepare(
             "invalid_options", "--password-file and --yes apply only to private wallets."
         )
     output: Output = ctx.obj
-    node = output.node()
-    sender = resolve_address(ctx, sender)
-    recipient = resolve_address(ctx, recipient, "contact")
+    inputs = transfer_inputs(ctx, sender, recipient, reads_chain=amount == EVERYTHING)
+    node, sender, recipient = inputs.node, inputs.sender, inputs.recipient
     if amount == EVERYTHING:
         amount = asyncio.run(everything(node, sender, recipient, token, chi_limit))
     if token == "currency":
         proposal = prepare_transfer(
-            node, output.store, sender, recipient, amount, chi_limit, expires_in
+            node,
+            output.store,
+            sender,
+            recipient,
+            amount,
+            chi_limit,
+            expires_in,
+            expected_network=inputs.network,
         )
     else:
         args = {"to": recipient, "amount": {"__fixed__": exact_amount(amount)}}
         proposal = prepare_call(
-            node, output.store, sender, token, "transfer", args, chi_limit, expires_in
+            node,
+            output.store,
+            sender,
+            token,
+            "transfer",
+            args,
+            chi_limit,
+            expires_in,
+            expected_network=inputs.network,
         )
     plan = asyncio.run(proposal)
     write_new(out, plan.model_dump_json() + "\n")

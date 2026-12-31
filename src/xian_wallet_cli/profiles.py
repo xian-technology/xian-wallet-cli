@@ -1,6 +1,7 @@
 """Named network, recipient and watched-asset profiles."""
 
 import asyncio
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 import typer
@@ -38,7 +39,11 @@ class Token(Document):
 
 
 def resolve_address(
-    ctx: typer.Context, value: str, source: Literal["account", "contact"] = "account"
+    ctx: typer.Context,
+    value: str,
+    source: Literal["account", "contact"] = "account",
+    *,
+    node: Rpc | None = None,
 ) -> str:
     value = value.strip()
     if value.lower().startswith("xmi1:"):
@@ -48,7 +53,7 @@ def resolve_address(
             "--to INVOICE_FILE.",
         )
     if value.startswith("@"):
-        address = asyncio.run(named_account(ctx.obj.node(), value[1:]))
+        address = asyncio.run(named_account(node or ctx.obj.node(), value[1:]))
         ctx.obj.note(f"{value[1:].strip().lower()} stands for {address}.")
         return address
     if len(value) == 64:
@@ -58,7 +63,30 @@ def resolve_address(
     entry = ctx.obj.store.read("account", value, AccountBackup)
     if entry.account.kind == "watch":
         return entry.account.address
-    return asyncio.run(address_here(ctx.obj.store, ctx.obj.node(), entry))
+    return asyncio.run(address_here(ctx.obj.store, node or ctx.obj.node(), entry))
+
+
+@dataclass(frozen=True)
+class TransferInputs:
+    node: Rpc
+    sender: str
+    recipient: str
+    network: Network | None
+
+
+def transfer_inputs(
+    ctx: typer.Context, sender: str, recipient: str, *, reads_chain: bool = False
+) -> TransferInputs:
+    """Keep the same RPC and bind registry lookups, balances and quotes to the proposal."""
+    node = ctx.obj.node()
+    reads_name = sender.strip().startswith("@") or recipient.strip().startswith("@")
+    network = asyncio.run(node.identity()) if reads_chain or reads_name else None
+    return TransferInputs(
+        node,
+        resolve_address(ctx, sender, node=node),
+        resolve_address(ctx, recipient, "contact", node=node),
+        network,
+    )
 
 
 def own_addresses(ctx: typer.Context, value: str) -> set[str]:

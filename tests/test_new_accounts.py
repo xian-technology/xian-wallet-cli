@@ -672,6 +672,18 @@ def test_everything_can_be_sent_without_working_out_the_fee(wallet, monkeypatch)
     assert json.loads(token.read_text())["kwargs"]["amount"] == {"__fixed__": "70.123456789"}
 
 
+def test_max_checks_that_the_balance_and_fee_came_from_this_network(wallet):
+    wallet.chain.balances[NEW] = ContractingDecimal("1")
+
+    async def estimate(_call):
+        wallet.chain.name = "restarted"
+        return 300
+
+    wallet.chain.estimate = estimate
+    assert wallet.prepare(sender=NEW, amount="max", code=2)["code"] == "network_mismatch"
+    assert not list(wallet.path.glob("*.plan"))
+
+
 @pytest.mark.parametrize("held", ["0", "0.5", "0.606"])
 def test_nothing_is_left_to_send(wallet, held):
     wallet.restore()
