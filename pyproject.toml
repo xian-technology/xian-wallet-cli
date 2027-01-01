@@ -35,6 +35,17 @@ xian-wallet = "xian_wallet_cli.cli:app"
 [dependency-groups]
 dev = ["pytest>=9,<10", "pytest-cov>=7,<8", "ruff>=0.15,<0.16"]
 
+[tool.uv]
+# The unreleased SDK uses sibling paths. Pin those sources for standalone checkouts.
+override-dependencies = [
+    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting@edd47255d946dc732f84c7a7a1101dea60f60993#subdirectory=packages/xian-accounts",
+    "xian-tech-runtime-types @ git+https://github.com/xian-technology/xian-contracting@edd47255d946dc732f84c7a7a1101dea60f60993#subdirectory=packages/xian-runtime-types",
+]
+
+[tool.uv.sources]
+# Remove this checkout pin when the fee policy helpers ship on PyPI.
+xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "24a56ee857d0fdb322c8e9ac2fe88b1354a49095" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
