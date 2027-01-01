@@ -6,12 +6,19 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+## 0.9.0 - 2027-01-01
+
 ### Added
 
 - **A name can be yours forever.** `names register --forever` and `names renew --forever` buy a name
   without an end for a single price, where the network offers it. `names find` shows both
   prices, and `names show` which names are yours forever.
 - `xian-wallet apps` lists Xian Names (`names.xian.technology`).
+
+### Changed
+
+- The terminal wallet uses Python SDK 0.10 and runtime types 0.2 for public
+  fee estimates and exact amounts.
 
 ### Fixed
 

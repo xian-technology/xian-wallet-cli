@@ -74,6 +74,10 @@ jobs:
           uv build --no-sources
           uvx twine check --strict dist/*
 
+      - name: Check the wheel with published dependencies
+        if: github.ref_type == 'tag'
+        run: uvx --isolated --no-sources --from dist/*.whl xian-wallet --help
+
       - name: Upload validated distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

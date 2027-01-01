@@ -236,9 +236,9 @@ Amounts are decimal strings, and usage errors go to stderr.
 This checkout pins the unreleased Python SDK under `tool.uv.sources`.
 The two `tool.uv.override-dependencies` entries resolve the SDK's sibling
 paths to the matching account and runtime packages in standalone checkouts.
-After these packages ship, remove the temporary source and overrides, update
-the published dependency ranges and regenerate `uv.lock`. Keep the private
-engine revision in `scripts/install-matrict-engine.sh` aligned with the JS SDK.
+After these packages ship on PyPI, remove the temporary source and overrides,
+then regenerate `uv.lock`. Keep the private engine revision in
+`scripts/install-matrict-engine.sh` aligned with the JS SDK.
 
 ```bash
 uv sync --locked

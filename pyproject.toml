@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xian-tech-wallet-cli"
-version = "0.8.0"
+version = "0.9.0"
 description = "Xian wallet for terminals and agents"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
@@ -19,8 +19,8 @@ dependencies = [
     "textual>=6,<9",
     "typer>=0.29.3,<1",
     "xian-tech-accounts[hybrid]>=0.3.0,<0.4",
-    "xian-tech-py[hd,hybrid]>=0.9.0,<0.10",
-    "xian-tech-runtime-types>=0.1.9,<0.2",
+    "xian-tech-py[hd,hybrid]>=0.10.0,<0.11",
+    "xian-tech-runtime-types>=0.2.0,<0.3",
     "yarl>=1.20,<2",
 ]
 
@@ -38,13 +38,13 @@ dev = ["pytest>=9,<10", "pytest-cov>=7,<8", "ruff>=0.15,<0.16"]
 [tool.uv]
 # The unreleased SDK uses sibling paths. Pin those sources for standalone checkouts.
 override-dependencies = [
-    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting@edd47255d946dc732f84c7a7a1101dea60f60993#subdirectory=packages/xian-accounts",
-    "xian-tech-runtime-types @ git+https://github.com/xian-technology/xian-contracting@edd47255d946dc732f84c7a7a1101dea60f60993#subdirectory=packages/xian-runtime-types",
+    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting@5c6998e0dd119a7da67a0302a5e42aae7d2b4d96#subdirectory=packages/xian-accounts",
+    "xian-tech-runtime-types @ git+https://github.com/xian-technology/xian-contracting@5c6998e0dd119a7da67a0302a5e42aae7d2b4d96#subdirectory=packages/xian-runtime-types",
 ]
 
 [tool.uv.sources]
-# Remove this checkout pin when the fee policy helpers ship on PyPI.
-xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "24a56ee857d0fdb322c8e9ac2fe88b1354a49095" }
+# Remove these Git pins after the SDK and runtime types ship on PyPI.
+xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "e4950ddb2bf339cc9b79c30ed12003f4538677c4" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
