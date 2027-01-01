@@ -165,7 +165,7 @@ class WalletApp(App):
                 with VerticalScroll():
                     yield Static(self.activity_text(), id="activity", classes="details")
             with TabPane("Approvals", id="inbox-tab"):
-                yield OptionList(*self.inbox_options(), id="inbox")
+                yield OptionList(id="inbox")
                 yield Static("Select a pending proposal to review it.", classes="details")
         yield Footer()
 
@@ -213,14 +213,24 @@ class WalletApp(App):
             overflow="fold",
         )
 
-    def inbox_options(self) -> list[Option]:
-        return [
+    def replace_inbox(self, items: list[Request]) -> None:
+        inbox = self.query_one("#inbox", OptionList)
+        selected = inbox.highlighted_option
+        rows = [
             Option(
                 Text(f"{item.status} · {primary_detail(item.proposal)}"),
                 id=item.proposal.proposal_id,
             )
-            for item in self.store.entries("request", Request)
+            for item in items
         ]
+        inbox.set_options(rows)
+        if selected is None:
+            inbox.action_first()
+        else:
+            # A new request may sort ahead of the one the owner was reviewing.
+            inbox.highlighted = next(
+                (index for index, row in enumerate(rows) if row.id == selected.id), None
+            )
 
     async def worth(self, amount: str) -> str:
         if self.value is None:
@@ -288,6 +298,7 @@ class WalletApp(App):
         )
 
     def on_mount(self) -> None:
+        self.refresh_inbox(False)
         self.set_interval(2, self.sync_views)
 
     def sync_views(self) -> None:
@@ -295,15 +306,14 @@ class WalletApp(App):
         shown = self.query("#inbox") and self.query("#activity")
         if not shown or isinstance(self.screen, InboxReview):
             return
-        items = self.store.entries("request", Request)
-        digest = tuple((item.proposal.proposal_id, item.status) for item in items)
-        if digest != self.inbox_digest:
-            self.inbox_digest = digest
-            self.refresh_inbox(False)
+        self.refresh_inbox(False)
         self.query_one("#activity", Static).update(self.activity_text())
 
     def refresh_inbox(self, signed: bool) -> None:
-        options = self.query_one("#inbox", OptionList)
-        options.clear_options().add_options(self.inbox_options())
+        items = self.store.entries("request", Request)
+        digest = tuple((item.proposal.proposal_id, item.status) for item in items)
+        if digest != self.inbox_digest:
+            self.replace_inbox(items)
+            self.inbox_digest = digest
         if signed:
             self.notify("Signed approval is available to the agent.")

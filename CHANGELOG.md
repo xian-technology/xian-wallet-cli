@@ -15,6 +15,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- The Approvals tab keeps your selected request when the inbox refreshes.
+  Pressing Enter after an automatic refresh now opens that request even if
+  another proposal arrived first in the list.
 - Public transfers, staking and name purchases use the network's fee mode,
   rate and transaction limit. Max can send the whole XIAN balance on a free
   network and leaves the full fee budget on a paid one. Fresh proposals

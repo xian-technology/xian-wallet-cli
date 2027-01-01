@@ -32,7 +32,7 @@ from xian_wallet_cli.domain import (
     read_proposal,
     verify_approval,
 )
-from xian_wallet_cli.permissions import Request, enqueue
+from xian_wallet_cli.permissions import Request, decide, enqueue
 from xian_wallet_cli.state import Store
 from xian_wallet_cli.vault import AccountBackup, new_mnemonic
 
@@ -611,6 +611,7 @@ def test_the_full_screen_wallet_shows_and_signs_for_a_new_account(wallet):
             app.query_one(TabbedContent).active = "inbox-tab"
             await pilot.pause()
             app.query_one("#inbox").focus()
+            app.sync_views()  # The two-second timer can tick before Enter.
             await pilot.press("enter")
             await app.workers.wait_for_complete()
             app.screen.query_one(Input).value = PASSWORD
@@ -620,6 +621,40 @@ def test_the_full_screen_wallet_shows_and_signs_for_a_new_account(wallet):
     asyncio.run(verify())
     request = inbox_entry(wallet, plan)
     assert request.status == "approved" and request.approval.record is not None
+
+
+def test_inbox_tracks_the_selected_request_across_updates(wallet, monkeypatch):
+    wallet.restore()
+    plans = [read_proposal(wallet.prepare(amount=amount)) for amount in ("1", "2")]
+    first, second = sorted(plans, key=lambda plan: plan.proposal_id)
+
+    async def verify():
+        app = WalletApp(wallet.store, lambda: wallet.chain)
+        notices = []
+        monkeypatch.setattr(app, "notify", notices.append)
+        async with app.run_test(size=(100, 60)):
+            inbox = app.query_one("#inbox")
+            enqueue(wallet.store, second)
+            app.sync_views()
+            assert inbox.highlighted_option.id == second.proposal_id
+
+            enqueue(wallet.store, first)
+            app.sync_views()
+            assert inbox.option_count == 2
+            assert inbox.highlighted_option.id == second.proposal_id
+
+            decide(wallet.store, first.proposal_id, None)
+            app.sync_views()
+            assert "declined" in inbox.get_option_at_index(0).prompt.plain
+            assert inbox.highlighted_option.id == second.proposal_id
+
+            wallet.store.remove("request", second.proposal_id)
+            app.sync_views()
+            assert inbox.option_count == 1
+            assert inbox.highlighted_option is None
+            assert not notices  # Refreshing the list must not announce a signature.
+
+    asyncio.run(verify())
 
 
 def test_a_site_gets_the_address_of_its_network(wallet, monkeypatch):
