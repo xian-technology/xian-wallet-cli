@@ -164,7 +164,18 @@ sh scripts/install-matrict-engine.sh "$HOME/xian-matrict-sdk"
 export PATH="$HOME/xian-matrict-sdk/node_modules/.bin:$PATH"
 ```
 
-Then open `xian-wallet ui` and choose **Private XIAN**, or start with
+For the experimental [private fee command](docs/WALLET.md#pay-the-fee-from-private-xian)
+use the matching **local** sibling `xian-js` checkout. The installer above
+pins the published engine. To use the local engine from this repository root,
+run the following in a shell with the local CLI installed.
+
+```bash
+(cd ../xian-js && npm ci --ignore-scripts && npm run build)
+export PATH="$PWD/../xian-js/node_modules/.bin:$PATH"
+xian-wallet private spend --help
+```
+
+For ordinary payments open `xian-wallet ui` and choose **Private XIAN**, or start with
 `xian-wallet private --help`. `receive --private-wallet WALLET --out INVOICE` writes
 a one-time invoice, and `send --private-wallet WALLET` prepares a payment; preview
 it with `--review-only`. The proposal authorizes a record that

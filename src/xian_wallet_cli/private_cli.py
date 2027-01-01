@@ -1,4 +1,4 @@
-"""Owner-facing private XIAN workflows. Every movement produces an unsigned proposal."""
+"""Owner-reviewed private XIAN workflows."""
 
 import asyncio
 from decimal import Decimal
@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from . import shielded, sponsorship
+from . import pool_fee, shielded, sponsorship
 from .accounts_cli import PasswordFile, password_for
 from .activity import Activity, by_sender, refresh_activity
 from .domain import NATIVE_POOL, WalletError, atom_amount, xian_value
@@ -22,6 +22,7 @@ from .shielded import Authorize, DraftOut, Out, ReviewOnly
 private = typer.Typer(
     no_args_is_help=True, help="Receive, send, deposit, withdraw, or recover private XIAN."
 )
+private.command("spend")(pool_fee.spend)
 private.command("create")(shielded.create)
 private.command("restore")(shielded.restore)
 private.command("receive")(shielded.invoice)

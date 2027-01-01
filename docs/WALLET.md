@@ -508,7 +508,7 @@ Every step shows its fee limit in XIAN. Your node estimates it for the
 allowance. The wallet uses 5,600 chi for the deposit and 43,800 for a payment
 or withdrawal. Set another one with `--chi-limit`. The wallet checks the public balance before it builds a record.
 
-A payment always spends two private pieces. A balance that is one single piece
+A payment with a public fee payer spends two private pieces. A balance that is one single piece
 needs `private prepare-spending WALLET --from primary --out prepare.json`
 first. It adds an empty second piece and costs only the network fee.
 `private status` shows when this is needed and how much one payment can move.
@@ -572,6 +572,28 @@ process that creates a native record needs `--authorize-record`. Earlier scripts
 must acknowledge that boundary. JSON preview and inbox responses now omit
 the relayable record bytes. The local proposal file remains the input to
 local approval and submission.
+
+### Pay the fee from private XIAN
+
+Only a fresh experimental network built with `private_fees=True` and the matching local wallet engine supports this command. Use test funds. The existing public fee and optional sponsor workflows remain available.
+
+Preview a private invoice payment on the owner's machine. The review does not sign anything.
+
+```sh
+xian-wallet private spend private.wallet --invoice bob.invoice --amount 200 --review-only
+```
+
+Check the chain, pool, invoice fingerprint, amount, fee and total. If the review shows exactly 180 XIAN in fees, the following command prompts for approval and submits once. Choose a new hash file each time.
+
+```sh
+xian-wallet private spend private.wallet --invoice bob.invoice --amount 200 --fee 180 --receipt payment.hash
+```
+
+For a withdrawal, replace `--invoice bob.invoice` with `--withdraw-to PUBLIC_ADDRESS`. The amount is the net payout. Review its own fee. A changed price stops submission. In JSON mode, submission also requires explicit owner authorization with `--authorize-and-submit`.
+
+A payment needs four spendable notes in two separate pairs and enough cover for two disjoint sets of 100 references. A withdrawal needs one pair and 100 references. A sufficient total balance alone may be unusable. This mode never falls back to a public payer.
+
+The hash file is saved before broadcast. Admission alone does not mean the transaction is final. After an interruption check the saved hash and sync the private wallet before trying again. A submitted frame can still be relayed. Keep invoices, signed records and wallet files private.
 
 ### Encrypt an invoice and ask a sponsor to pay the fee
 

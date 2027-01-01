@@ -29,6 +29,10 @@ HISTORY_CHANGED = (
 )
 # The engine's own words are a contract. Anything else it says may contain what a person typed.
 ENGINE_ERRORS = {
+    "four separate spendable notes must cover both the payment and private fee": (
+        "private_fee_notes",
+        "Use four private notes that cover the payment and fee in two pairs.",
+    ),
     "wallet password, backup or scope is incorrect": (
         "invalid_backup",
         "That password is not right, or the wallet file belongs to another network.",

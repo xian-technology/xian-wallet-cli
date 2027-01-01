@@ -320,6 +320,41 @@ class Rpc:
                 return None
         return confirmed_receipt(tx_hash, receipt)
 
+    async def broadcast_private(self, raw: bytes, tx_hash: str) -> None:
+        """Submit once. Do not follow redirects or expose response text in errors."""
+        try:
+            async with self.client as client:
+                data = await request_json_async(
+                    "POST",
+                    f"{self.url}/broadcast_tx_sync",
+                    session=client.session,
+                    request_kwargs={
+                        "data": raw,
+                        "headers": {"content-type": "application/octet-stream"},
+                        "allow_redirects": False,
+                    },
+                )
+            result = data["result"]
+            if result["hash"].upper() != tx_hash or type(result["code"]) is not int:
+                raise ValueError
+        except (
+            XianException,
+            OSError,
+            TimeoutError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            ValueError,
+        ) as exc:
+            raise WalletError(
+                "private_fee_unknown", "Check the saved hash and sync before retrying."
+            ) from exc
+        if result["code"] != 0:
+            raise WalletError(
+                "private_fee_refused",
+                "Admission refused. Check the saved hash and sync before retrying.",
+            )
+
     async def broadcast(self, transaction: PreparedTransaction) -> str | None:
         async with self.client as client:
             response = await broadcast_tx_wait_async(self.url, transaction, session=client.session)
