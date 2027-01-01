@@ -204,6 +204,31 @@ snapshot of the current nonce, simulation and fee ceiling. Prepare a fresh
 proposal for changed parameters or a stale nonce. After an ambiguous RPC
 response, resolve the original hash before preparing a replacement.
 
+## Public fees and Max
+
+When you prepare a public transaction, the wallet checks the simulated
+chi use, fee mode, exchange rate and network cap. For older simulations or
+estimates needed before a simulation it reads the committed policy and rate
+at one block height. If the policy cannot be verified, prepare again when
+the node is ready.
+
+**Estimated fee** prices the simulated execution. **Fee reservation** covers
+the full chi limit, including any margin. On a paid network the actual charge
+depends on the chi used at execution and half of any unused chi, rounded down.
+The saved proposal keeps the exact chi limit. An offline preview cannot
+verify a current XIAN fee.
+
+With `--amount max`, a free network allows the full XIAN balance, including
+fractions below eight places. On a paid network the wallet leaves the
+reservation and rounds the amount down to eight places. When it chooses the
+budget it allows one more chi for the length of the final amount, within the
+network cap. If the final amount needs a larger budget than the balance
+covers or the policy changes, prepare Max again.
+
+Both modes enforce the network's chi limit. Free mode also removes the
+staking reserve for future withdrawals. Private XIAN still requires the
+separate paid policy check and local private wallet workflow.
+
 ## Lost answers
 
 A command that prepares a transaction first checks what this wallet home has sent.

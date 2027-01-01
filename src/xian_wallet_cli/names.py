@@ -265,7 +265,7 @@ async def prepare_change(
     plan = await prepare_call(node, store, account, *call, None, 300)
     if plan.network != network:
         raise WalletError("network_mismatch", "The network changed during preparation.")
-    require_price(funds, price, plan.chi_limit)
+    require_price(funds.quoted(plan._fee_policy), price, plan.chi_limit)
     return name, offer, plan
 
 

@@ -111,7 +111,9 @@ xian-wallet submit proposal.json --approval approval.json
 
 ![Transfer review showing a demo amount, sender, recipient, network, chi limit, and signing controls](https://raw.githubusercontent.com/xian-technology/xian-wallet-cli/main/docs/screenshots/transaction-review.png)
 
-- `--amount max` sends everything; of XIAN the network fee stays.
+- `--amount max` sends the full XIAN balance on a free network. On a paid
+  network it leaves enough for the chi budget. The [wallet guide](docs/WALLET.md#public-fees-and-max)
+  explains how the estimate, the reservation and the final charge differ.
 - `--token CONTRACT` sends a fungible token. `portfolio ACCOUNT` shows XIAN, the
   tokens you added with `token watch NAME CONTRACT`, and other XSC-0001 tokens it
   finds on the address if the node keeps a history.
@@ -230,6 +232,13 @@ Amounts are decimal strings, and usage errors go to stderr.
 - `docs/` — wallet guide, architecture, backlog and screenshots
 
 ## Validation
+
+This checkout pins the unreleased Python SDK under `tool.uv.sources`.
+The two `tool.uv.override-dependencies` entries resolve the SDK's sibling
+paths to the matching account and runtime packages in standalone checkouts.
+After these packages ship, remove the temporary source and overrides, update
+the published dependency ranges and regenerate `uv.lock`. Keep the private
+engine revision in `scripts/install-matrict-engine.sh` aligned with the JS SDK.
 
 ```bash
 uv sync --locked

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
+from conftest import paid_policy
 from nacl.pwhash import argon2id
 from textual.widgets import Input, TabbedContent
 from typer.testing import CliRunner
@@ -69,6 +70,9 @@ class Chain:
             raise XianException("down")
         return Network(chain_id=self.name, first_block_hash="A" * 64)
 
+    async def get_fee_policy(self):
+        return paid_policy(500)
+
     async def state(self, contract, variable, *keys):
         if not self.up:
             raise XianException("down")
@@ -81,8 +85,6 @@ class Chain:
                 return self.records.get(keys[0])
             case "currency", "balances":
                 return self.balances.get(keys[0])
-            case "chi_cost", "S":
-                return 500
         raise AssertionError((contract, variable, keys))
 
     get_state = state

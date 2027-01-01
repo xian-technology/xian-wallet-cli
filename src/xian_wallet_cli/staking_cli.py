@@ -338,6 +338,7 @@ async def prepare_step(node, store, account: str, choose) -> tuple[Step, CallPla
         raise
     if plan.network != network:
         raise WalletError("network_mismatch", "The network changed during preparation.")
+    funds = funds.quoted(plan._fee_policy)
     if step.kind != "stake":
         staking.require_fee(funds, plan.chi_limit)
     elif permitted:

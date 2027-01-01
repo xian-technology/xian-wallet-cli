@@ -324,8 +324,10 @@ def prepare(
     output: Output = ctx.obj
     inputs = transfer_inputs(ctx, sender, recipient, reads_chain=amount == EVERYTHING)
     node, sender, recipient = inputs.node, inputs.sender, inputs.recipient
+    maximum = None
     if amount == EVERYTHING:
-        amount = asyncio.run(everything(node, sender, recipient, token, chi_limit))
+        maximum = asyncio.run(everything(node, sender, recipient, token, chi_limit))
+        amount = maximum.amount
     if token == "currency":
         proposal = prepare_transfer(
             node,
@@ -351,6 +353,8 @@ def prepare(
             expected_network=inputs.network,
         )
     plan = asyncio.run(proposal)
+    if maximum is not None:
+        maximum.check(plan)
     write_new(out, plan.model_dump_json() + "\n")
     output.plan(plan)
 

@@ -318,7 +318,7 @@ def test_rpc_allowance_quote_sends_only_public_fields_and_validates_node_cost(mo
 
     monkeypatch.setattr(chain, "simulate_tx_async", simulate)
     assert asyncio.run(rpc.estimate({**call, "record": "opaque private record"})) == 18
-    for invalid in [True, 1.5, None, "018"]:
+    for invalid in [True, 0, "0", 1.5, None, "018"]:
         simulation["chi_used"] = invalid
         with pytest.raises(WalletError, match="estimate"):
             asyncio.run(rpc.estimate(call))

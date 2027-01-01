@@ -1,11 +1,21 @@
 """Where every public proposal is made: checked against what may have happened, then simulated."""
 
+from dataclasses import dataclass
+
 from pydantic import TypeAdapter
 from xian_py import chi_to_supply
 from xian_py.chi import CHI_ESTIMATE_MARGIN, MAX_TX_CHI
+from xian_py.fees import FeePolicy
 
 from .activity import require_unrepeated
-from .chain import _ADDRESS, TransferNetwork, current_private_fee_limit, now
+from .chain import (
+    _ADDRESS,
+    Quote,
+    TransferNetwork,
+    current_private_fee_limit,
+    now,
+    public_fee_policy,
+)
 from .domain import (
     CallPlan,
     Contract,
@@ -25,33 +35,69 @@ from .domain import (
 )
 from .permissions import decimal_text, units
 from .routes import SWAP_CHI_MARGIN, is_swap
-from .staking import SHOWN_STEP, read_funds, xian
+from .staking import SHOWN_STEP, Funds, read_amount, xian
 from .state import Store
 
 # Written instead of an amount: as much as can be sent.
 EVERYTHING = "max"
 
 
-async def everything(rpc, sender: str, recipient: str, token: str, chi_limit: int | None) -> str:
-    """The whole balance. Of XIAN the fee has to stay: the network sets it aside at first."""
+def check_cap(limit: int, maximum: int, *, minimum: int = 1) -> None:
+    if limit > maximum or limit < minimum:
+        raise WalletError("invalid_chi_limit", f"Choose a chi limit from 1 to {maximum}.")
+
+
+@dataclass(frozen=True)
+class Maximum:
+    amount: str
+    funds: Funds | None = None
+
+    def check(self, plan: Plan) -> None:
+        # The final amount and nonce can take more bytes than the small simulation.
+        if self.funds is None:
+            return
+        funds = self.funds.quoted(plan._fee_policy)
+        if funds.policy != self.funds.policy or (
+            units(self.amount) + funds.fee(plan.chi_limit) > units(funds.balance)
+        ):
+            raise WalletError("fee_changed", "The fee budget changed. Prepare Max again.")
+
+
+async def everything(
+    rpc, sender: str, recipient: str, token: str, chi_limit: int | None
+) -> Maximum:
+    """Reserve the full chi budget before proposing the remaining XIAN."""
     if token != "currency":
-        return exact_amount(await rpc.balance(sender, token))
+        return Maximum(exact_amount(await rpc.balance(sender, token)))
     async with rpc.client as client:
-        funds = await read_funds(client, sender)
-    held = units(funds.balance)
+        balance = read_amount(await client.get_state("currency", "balances", sender) or 0)
+    held = units(balance)
+    quote = None
     if chi_limit is None:
-        # Even half the balance may leave too little for the fee. Simulate
-        # the smallest amount we can suggest, then allow for a longer amount.
-        part = transfer_call(sender, recipient, decimal_text(SHOWN_STEP), 0)
-        chi_limit = supplied_chi(await rpc.estimate(part), "currency", "transfer") + 1
+        sample = decimal_text(min(SHOWN_STEP, held) or SHOWN_STEP)
+        quote = await rpc.estimate(transfer_call(sender, recipient, sample, 0))
+    if isinstance(quote, Quote):
+        policy = quote.policy
+    else:
+        async with rpc.client as client:
+            policy = await public_fee_policy(client)
+    funds = Funds(balance, policy)
+    cap = policy["max_tx_chi"]
+    if chi_limit is None:
+        estimate = quote.chi if isinstance(quote, Quote) else quote
+        check_cap(estimate, cap, minimum=0)
+        # A longer amount can add a chi. Leave room without crossing the cap.
+        chi_limit = min(cap, supplied_chi(estimate, "currency", "transfer", cap) + 1)
+    check_cap(chi_limit, cap)
     fee = funds.fee(chi_limit)
-    if held - fee < SHOWN_STEP:
+    step = 1 if policy["tx_fee_mode"] == "free_metered" else SHOWN_STEP
+    if held - fee < step:
         raise WalletError(
             "not_enough_xian",
             f"You have {xian(funds.balance)}. "
             f"That does not cover the network fee of {xian(decimal_text(fee))}.",
         )
-    return decimal_text((held - fee) // SHOWN_STEP * SHOWN_STEP)
+    return Maximum(decimal_text((held - fee) // step * step), funds)
 
 
 async def preparation_network(rpc: TransferNetwork, expected: Network | None) -> Network:
@@ -80,10 +126,12 @@ async def prepare_transfer(
     call = transfer_call(sender, recipient, amount, 0)
     await require_unrepeated(rpc, store, network, call)
     call["nonce"] = nonce = await rpc.nonce(sender)
-    limits = await estimate_limits(rpc, network, call, chi_limit, ttl)
-    return Plan(
+    limits, policy = await estimate_limits(rpc, network, call, chi_limit, ttl)
+    plan = Plan(
         network=network, sender=sender, recipient=recipient, amount=amount, nonce=nonce, **limits
     )
+    plan._fee_policy = policy
+    return plan
 
 
 async def prepare_call(
@@ -123,9 +171,10 @@ async def prepare_call(
             created_at=created,
             expires_at=created + ttl,
         )
-    return CallPlan(
-        network=network, **call, **await estimate_limits(rpc, network, call, chi_limit, ttl)
-    )
+    limits, policy = await estimate_limits(rpc, network, call, chi_limit, ttl)
+    plan = CallPlan(network=network, **call, **limits)
+    plan._fee_policy = policy
+    return plan
 
 
 async def prepare_payload(rpc: TransferNetwork, store: Store, payload: UnsignedPayload) -> CallPlan:
@@ -139,27 +188,36 @@ async def prepare_payload(rpc: TransferNetwork, store: Store, payload: UnsignedP
         raise WalletError(
             "nonce_changed", "The unsigned transaction's nonce is no longer available."
         )
-    limits = await estimate_limits(rpc, network, call, payload.chi_supplied, 300)
-    return CallPlan(network=network, **call, **limits)
+    limits, policy = await estimate_limits(rpc, network, call, payload.chi_supplied, 300)
+    plan = CallPlan(network=network, **call, **limits)
+    plan._fee_policy = policy
+    return plan
 
 
-def supplied_chi(estimate: int, contract: str, function: str) -> int:
-    supplied = chi_to_supply(estimate, contract, function)
+def supplied_chi(estimate: int, contract: str, function: str, cap: int = MAX_TX_CHI) -> int:
+    supplied = chi_to_supply(estimate, contract, function, max_tx_chi=cap)
     if not is_swap(contract, function):
         return supplied
-    return max(supplied, min(estimate + SWAP_CHI_MARGIN, MAX_TX_CHI))
+    return max(supplied, min(estimate + SWAP_CHI_MARGIN, cap))
 
 
 async def estimate_limits(
     rpc: TransferNetwork, network: Network, call: dict, chi_limit: int | None, ttl: int
-) -> dict:
+) -> tuple[dict, FeePolicy | None]:
     require_simulatable(call["contract"], call["function"], call["kwargs"])
     fee_limit = None
     if private_fee_call(call["contract"], call["function"], call["kwargs"]):
         fee_limit = await current_private_fee_limit(rpc, network)
         if chi_limit is not None:
             fee_limit.check(chi_limit)
-    estimate = await rpc.estimate(call)
+    quote = await rpc.estimate(call)
+    policy = quote.policy if isinstance(quote, Quote) else None
+    estimate = quote.chi if isinstance(quote, Quote) else quote
+    cap = policy["max_tx_chi"] if policy else MAX_TX_CHI
+    if policy:
+        check_cap(estimate, cap, minimum=0)
+        if chi_limit is not None:
+            check_cap(chi_limit, cap)
     if fee_limit is not None:
         fee_limit.check(estimate)
         if chi_limit is None:
@@ -170,10 +228,10 @@ async def estimate_limits(
     return {
         "chi_estimate": estimate,
         "chi_limit": (
-            supplied_chi(estimate, call["contract"], call["function"])
+            supplied_chi(estimate, call["contract"], call["function"], cap)
             if chi_limit is None
             else chi_limit
         ),
         "created_at": created_at,
         "expires_at": created_at + ttl,
-    }
+    }, policy

@@ -15,6 +15,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- Public transfers, staking and name purchases use the network's fee mode,
+  rate and transaction limit. Max can send the whole XIAN balance on a free
+  network and leaves the full fee budget on a paid one. Fresh proposals
+  show both the execution estimate and the amount reserved.
 - WalletConnect checks a site's expected sender before preparing or sending
   a call. Expired requests and sessions that end during terminal review can
   no longer return a signature or submit a transaction. Pairing asks you to

@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    PrivateAttr,
     StringConstraints,
     TypeAdapter,
     ValidationInfo,
@@ -23,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 from xian_py.exception import AccountError
+from xian_py.fees import FeePolicy
 from xian_py.transaction import (
     PreparedTransaction,
     canonical_json,
@@ -120,6 +122,9 @@ def transfer_call(sender: str, recipient: str, amount: str, nonce: int) -> dict:
 
 
 class ProposalBase(Document):
+    # Local display context only. Never read a fee quote from an approval file.
+    _fee_policy: FeePolicy | None = PrivateAttr(default=None)
+
     network: Network
     sender: Address
     nonce: UInt

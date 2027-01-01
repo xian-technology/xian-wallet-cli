@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from conftest import OldNetwork
+from conftest import OldNetwork, paid_policy
 from textual.widgets import OptionList, Static
 from typer.testing import CliRunner
 from xian_py.exception import XianException
@@ -80,6 +80,9 @@ class Node(OldNetwork):
     async def state(self, contract, variable, *keys):
         return await self.get_state(contract, variable, *keys)
 
+    async def get_fee_policy(self):
+        return paid_policy(20)
+
     async def get_state(self, contract, variable, *keys):
         if contract == "_accounts":
             return None
@@ -90,7 +93,7 @@ class Node(OldNetwork):
         if (contract, variable) == ("currency", "approvals"):
             assert keys[1] == REGISTRY
             return self.approved
-        return {"balances": self.balance, "S": 20}[variable]
+        return {"balances": self.balance}[variable]
 
     async def event_page(self, contract, event, *, filters, limit, after_id):
         assert contract == REGISTRY
@@ -509,9 +512,9 @@ def test_a_balance_that_just_covers_price_and_fee_is_enough():
     from xian_wallet_cli.names import require_price
     from xian_wallet_cli.staking import Funds
 
-    require_price(Funds("12.5", "20"), "12", 10)
+    require_price(Funds("12.5", paid_policy(20)), "12", 10)
     with pytest.raises(WalletError):
-        require_price(Funds("12.5", "20"), "12", 11)
+        require_price(Funds("12.5", paid_policy(20)), "12", 11)
 
 
 def test_an_account_that_allowed_nothing_has_no_allowance(wallet):

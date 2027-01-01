@@ -13,10 +13,11 @@ from typing import Literal
 
 from pydantic import computed_field
 from xian_py.exception import XianException
+from xian_py.fees import FeePolicy, fee_reservation
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 from xian_runtime_types.encoding import decode_wire_numbers
 
-from .chain import matching_events
+from .chain import matching_events, public_fee_policy
 from .domain import Address, Document, WalletError, exact_amount
 from .permissions import decimal_text, units
 
@@ -252,7 +253,7 @@ async def waiting_entries(client, account: str) -> list[dict]:
 async def read_funds(client, account: str) -> "Funds":
     return Funds(
         balance=read_amount(await client.get_state("currency", "balances", account) or 0),
-        chi_rate=read_amount(await client.get_state("chi_cost", "S", "value")),
+        policy=await public_fee_policy(client),
     )
 
 
@@ -403,11 +404,18 @@ def awaits_payout(entry: Leaving, now: int) -> bool:
 @dataclass(frozen=True)
 class Funds:
     balance: str
-    chi_rate: str
+    policy: FeePolicy
+
+    def quoted(self, policy: FeePolicy | None) -> "Funds":
+        return Funds(self.balance, policy or self.policy)
 
     def fee(self, chi: int) -> int:
-        """What `chi` cost, in units and rounded up."""
-        return -(-units(str(chi)) * UNIT // units(self.chi_rate))
+        """Reserve a budget in units. Future withdrawal estimates can span several calls."""
+        if chi <= self.policy["max_tx_chi"]:
+            return units(format(fee_reservation(chi, self.policy), "f"))
+        if self.policy["tx_fee_mode"] == "free_metered":
+            return 0
+        return -(-chi * UNIT // self.policy["chi_rate"])
 
 
 @dataclass(frozen=True)

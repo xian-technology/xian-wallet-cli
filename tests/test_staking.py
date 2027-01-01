@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-from conftest import OldNetwork
+from conftest import OldNetwork, paid_policy
 from textual.widgets import OptionList, Static
 from typer.testing import CliRunner
 from xian_py.exception import XianException
@@ -149,14 +149,15 @@ class Chain(OldNetwork):
             raise XianException("Invalid or stale unbond cursor.")
         return self.page("unbonds", self.unbonds, cursor, 100)
 
+    async def get_fee_policy(self):
+        return paid_policy(500)
+
     async def get_state(self, contract, variable, *keys):
         match contract, variable, *keys:
             case "currency", "approvals", owner, "validators" if owner == ME:
                 return self.approved
             case "currency", "balances", owner if owner == ME:
                 return self.balance
-            case "chi_cost", "S", "value":
-                return 500
             case "validators", "delegation_shares", owner, validator if owner == ME:
                 return 1 if validator in self.stakes else None
             case "validator_penalties", "pending_counts", validator:
@@ -370,7 +371,7 @@ def test_counts_the_rewards_that_reached_the_account_itself():
 def test_a_new_account_has_and_allows_nothing():
     chain = Chain([record(BERLIN)], balance=None)
     assert asyncio.run(staking.read_overview(chain, ME)).approved == "0"
-    assert asyncio.run(staking.read_funds(chain, ME)) == Funds("0", "500")
+    assert asyncio.run(staking.read_funds(chain, ME)) == Funds("0", paid_policy(500))
 
 
 @pytest.mark.parametrize("change", [{"self_bond": 0}, {"status": "left"}])
@@ -426,7 +427,7 @@ def overview(*positions, **change):
     return Overview(**{**fields, **change})
 
 
-FUNDS = Funds("1000", "500")
+FUNDS = Funds("1000", paid_policy(500))
 
 
 def shown_room(state, account, chi=staking.STAKE_CHI, funds=FUNDS):
@@ -440,10 +441,10 @@ def test_the_fees_of_taking_everything_out_stay_in_the_wallet():
     # Penalties took this one, so nobody has to pay for its way out.
     assert shown_room(overview(position(amount="0")), OTHER) == ("9", "20", "971")
     assert shown_room(overview(), BERLIN, 3_292)[0] == "6.584"
-    many = Funds("1000.123456789123", "500")
+    many = Funds("1000.123456789123", paid_policy(500))
     assert shown_room(overview(), BERLIN, funds=many)[2] == "971.12345678"
-    assert shown_room(overview(), BERLIN, funds=Funds("29", "500"))[2] == "0"
-    assert Funds("1", "3").fee(1) == staking.UNIT // 3 + 1
+    assert shown_room(overview(), BERLIN, funds=Funds("29", paid_policy(500)))[2] == "0"
+    assert Funds("1", paid_policy(3)).fee(1) == staking.UNIT // 3 + 1
 
 
 def test_an_amount_becomes_a_step_or_a_reason():
@@ -516,9 +517,9 @@ def test_collecting_and_fetching_need_something_to_get():
 
 
 def test_a_balance_that_is_exactly_the_fee_is_enough():
-    staking.require_fee(Funds("6", "500"), 3_000)
+    staking.require_fee(Funds("6", paid_policy(500)), 3_000)
     with pytest.raises(WalletError, match="network fee of 6 XIAN"):
-        staking.require_fee(Funds("5.99999999", "500"), 3_000)
+        staking.require_fee(Funds("5.99999999", paid_policy(500)), 3_000)
 
 
 # The words
@@ -548,7 +549,7 @@ def test_the_moment_the_date_comes():
 
 
 def review(step, state=None, chi=3_000, balance="1000"):
-    return staking.review_step(state or overview(), step, Funds(balance, "500"), chi)
+    return staking.review_step(state or overview(), step, Funds(balance, paid_policy(500)), chi)
 
 
 def test_the_review_of_staking_names_days_penalties_and_the_part_of_the_validator():

@@ -33,7 +33,7 @@ def warning(plan):
 
 def test_a_limit_above_the_need_says_what_it_costs():
     assert warning(review(600, estimate=400)) == (
-        "This chi limit leaves 200 chi unused. Half of unused chi is charged: "
+        "This chi limit leaves 200 chi unused. On paid networks half of unused chi is charged, "
         "about 100 more than the call needs (400 chi)."
     )
 
@@ -43,7 +43,7 @@ def test_a_limit_that_doubles_the_fee_says_how_far_off_it_is():
     assert warning(review(1_200, estimate=400)).startswith("This chi limit is 3x")
     assert warning(review(50_000)) == (
         "This chi limit is 10x what the call needs (4,968 chi). "
-        "Half of unused chi is charged: about 22,516 extra."
+        "On paid networks half of unused chi is charged, about 22,516 extra."
     )
 
 

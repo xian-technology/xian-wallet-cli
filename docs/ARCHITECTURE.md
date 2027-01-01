@@ -46,6 +46,11 @@ hash and competes for the same nonce.
 
 `proposals.py` makes every public proposal. It asks the journal whether the same
 call may have happened already before it reads the nonce and simulates.
+The SDK verifies public fee data in a completed simulation or reads a
+same-height policy and rate. The fresh proposal carries those terms in
+a private display attribute. They never enter proposal files, hashes,
+approval messages or signed transactions. `Maximum.check` checks the final
+budget with the real nonce and amount before the CLI writes a proposal.
 
 `review_facts.py` reads what a proposal can't prove from the approver's own node: the
 payout behind a treasury vote, the token that a swap buys, the price of a name and

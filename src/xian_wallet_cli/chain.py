@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -15,6 +16,7 @@ from xian_py.exception import (
     TxTimeoutError,
     XianException,
 )
+from xian_py.fees import FeePolicy, fee_policy_from_simulation
 from xian_py.models import TransactionReceipt
 from xian_py.transaction import (
     PreparedTransaction,
@@ -57,12 +59,27 @@ class Finality(Document):
     message: str | None = None
 
 
+@dataclass(frozen=True)
+class Quote:
+    chi: int
+    policy: FeePolicy
+
+
+async def public_fee_policy(client: XianAsync, simulation: dict | None = None) -> FeePolicy:
+    try:
+        return fee_policy_from_simulation(simulation) or await client.get_fee_policy()
+    except (XianException, OSError, ValueError, TypeError) as exc:
+        raise WalletError(
+            "fee_policy_unavailable", "Cannot verify the network fee policy."
+        ) from exc
+
+
 class TransferNetwork(Protocol):
     async def identity(self) -> Network: ...
     async def fee_policy(self) -> dict: ...
     async def state(self, contract: str, variable: str, *keys: object): ...
     async def nonce(self, sender: str) -> int: ...
-    async def estimate(self, payload: dict) -> int: ...
+    async def estimate(self, payload: dict) -> int | Quote: ...
     async def lookup(self, tx_hash: str) -> Finality | None: ...
     async def broadcast(self, transaction: PreparedTransaction) -> str | None: ...
     async def wait(self, tx_hash: str, seconds: float) -> Finality | None: ...
@@ -273,7 +290,7 @@ class Rpc:
         async with self.client as client:
             return await get_nonce_async(self.url, sender, session=client.session)
 
-    async def estimate(self, payload: dict) -> int:
+    async def estimate(self, payload: dict) -> int | Quote:
         require_simulatable(payload["contract"], payload["function"], payload["kwargs"])
         pool_allowance = private_fee_call(
             payload["contract"], payload["function"], payload["kwargs"]
@@ -283,24 +300,17 @@ class Rpc:
             _ADDRESS.validate_python(payload["sender"])
         async with self.client as client:
             result = await simulate_tx_async(self.url, payload, session=client.session)
-        if result.get("status") != 0 or (pool_allowance and type(result["status"]) is not int):
-            raise _refusal(result)
-        if pool_allowance:
+            if type(result.get("status")) is not int or result["status"] != 0:
+                raise _refusal(result)
             used = result.get("chi_used")
-            if (
-                isinstance(used, str)
-                and used.isascii()
-                and used.isdecimal()
-                and len(used) <= 7
-                and str(int(used)) == used
-            ):
+            if isinstance(used, str) and re.fullmatch(r"0|[1-9][0-9]{0,6}", used):
                 used = int(used)
-            if type(used) is not int or used < 1:
-                raise WalletError(
-                    "simulation_failed", "The node returned an invalid public allowance estimate."
-                )
-            return used
-        return int(result["chi_used"])
+            if type(used) is not int or used < 0 or (pool_allowance and used == 0):
+                raise WalletError("simulation_failed", "The node returned an invalid chi estimate.")
+            # Private allowances use the separately pinned, paid-only policy.
+            if pool_allowance:
+                return used
+            return Quote(used, await public_fee_policy(client, result))
 
     async def lookup(self, tx_hash: str) -> Finality | None:
         async with self.client as client:

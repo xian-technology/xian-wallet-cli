@@ -14,6 +14,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Collapsible, Footer, Static
 from xian_py import chi_estimate_margin
+from xian_py.fees import execution_fee, fee_reservation
 
 from .chain import now
 from .domain import (
@@ -192,6 +193,8 @@ def fee_warning(plan: Proposal) -> str | None:
     """What a chi limit above the need costs, in the words of the other Xian wallets.
 
     A transaction pays the chi it uses plus half of the chi it leaves unused."""
+    if plan._fee_policy and plan._fee_policy["tx_fee_mode"] == "free_metered":
+        return None
     needed = plan.chi_estimate
     if needed == 0:  # A private call has no simulated cost.
         return None
@@ -203,16 +206,24 @@ def fee_warning(plan: Proposal) -> str | None:
     if extra >= needed:
         return (
             f"This chi limit is {round(plan.chi_limit / needed):,}x what the call needs "
-            f"({needed:,} chi). Half of unused chi is charged: about {extra:,} extra."
+            f"({needed:,} chi). On paid networks half of unused chi is charged, "
+            f"about {extra:,} extra."
         )
     return (
-        f"This chi limit leaves {unused:,} chi unused. Half of unused chi is charged: "
+        f"This chi limit leaves {unused:,} chi unused. "
+        "On paid networks half of unused chi is charged, "
         f"about {extra:,} more than the call needs ({needed:,} chi)."
     )
 
 
 def rows(plan: Proposal, facts: Facts | None = None) -> list[tuple[str, str]]:
     warning = fee_warning(plan)
+    fees = []
+    if policy := plan._fee_policy:
+        fees = [
+            ("Estimated fee", f"{execution_fee(plan.chi_estimate, policy):f} XIAN"),
+            ("Fee reservation", f"{fee_reservation(plan.chi_limit, policy):f} XIAN"),
+        ]
     scope = [
         ("Public fee payer" if isinstance(plan, PrivatePlan) else "From", plan.sender),
         ("Network", plan.network.chain_id),
@@ -222,6 +233,7 @@ def rows(plan: Proposal, facts: Facts | None = None) -> list[tuple[str, str]]:
             if isinstance(plan, PrivatePlan) and plan.chi_estimate == 0
             else f"{plan.chi_limit:,} (est. {plan.chi_estimate:,})",
         ),
+        *fees,
         *([("Fee warning", warning)] if warning else []),
         ("Expires", expiry_text(plan)),
     ]

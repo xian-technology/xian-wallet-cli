@@ -6,6 +6,10 @@ import pytest
 NOTHING_SENT = SimpleNamespace(entries=lambda *_: [])
 
 
+def paid_policy(rate=500):
+    return {"tx_fee_mode": "paid_metered", "chi_rate": rate, "max_tx_chi": 200_000}
+
+
 class OldNetwork:
     """The part of a node that says: this network has no strict accounts."""
 
