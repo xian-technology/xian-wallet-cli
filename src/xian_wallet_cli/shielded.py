@@ -23,6 +23,7 @@ from .domain import (
 from .files import write_new
 from .matrict import execute, inspect_record, locked_backup, save_backup
 from .matrict_history import finalized_checkpoint, finalized_history, pool_scope
+from .private_exchange import InvoiceKey, box, seal, unseal
 from .private_fees import USUAL_CHI, read_public_xian
 from .profiles import resolve_address
 from .proposals import prepare_call
@@ -70,7 +71,7 @@ def invoice_fingerprint(invoice):
     return hashlib.sha256(invoice.encode("ascii")).hexdigest()
 
 
-def public_invoice(path):
+def public_invoice(path, invoice_box=None):
     try:
         with path.open("rb") as f:
             data = f.read(32_769)
@@ -80,6 +81,8 @@ def public_invoice(path):
         ) from exc
     if len(data) > 32_768:
         raise WalletError("invalid_invoice", "The native XIAN invoice is too large.")
+    if invoice_box is not None:
+        data = unseal(invoice_box, data.strip().decode("ascii", errors="replace"))
     # The v1 invoice frame contains 9,648 bytes (no Base64 padding).
     # Read a single LF/CRLF-delimited file without changing the hashed invoice.
     if not re.fullmatch(rb"xmi1:[A-Za-z0-9+/]{12864}(?:\r?\n)?", data):
@@ -113,8 +116,15 @@ def restore(ctx: typer.Context, backup: Path, out: Out, password_file: PasswordF
 
 
 @shielded.command()
-def invoice(ctx: typer.Context, backup: Path, out: Out, password_file: PasswordFile = None):
-    """Issue a single-use public receiving invoice."""
+def invoice(
+    ctx: typer.Context,
+    backup: Path,
+    out: Out,
+    password_file: PasswordFile = None,
+    invoice_key_file: InvoiceKey = None,
+):
+    """Issue a one-time receiving invoice, optionally encrypted for one payer."""
+    cipher = box(invoice_key_file) if invoice_key_file else None
     scope = asyncio.run(active_scope(ctx.obj.node()))
     with locked_backup(backup) as old:
         reply = execute(
@@ -126,8 +136,14 @@ def invoice(ctx: typer.Context, backup: Path, out: Out, password_file: PasswordF
                 "invalid_invoice", "No one-time invoice returned by the local engine."
             )
         save_backup(backup, encrypted_result(reply), replace=True)
-        write_new(out, value + "\n")
-    ctx.obj.emit({"invoice_file": str(out), "scope": scope})
+        write_new(out, (seal(cipher, value.encode("ascii")) if cipher else value) + "\n")
+    ctx.obj.emit(
+        {
+            "invoice_file": str(out),
+            "scope": scope,
+            "invoice_fingerprint": invoice_fingerprint(value),
+        }
+    )
     if not ctx.obj.as_json:
         typer.echo(f"Invoice fingerprint  {invoice_fingerprint(value)}")
         typer.echo("Share this one-time invoice file with the payer. Keep your wallet file local.")
@@ -298,13 +314,13 @@ def require_output(out, review_only, authorize_record):
         raise WalletError("invalid_options", "Choose an owner-only output using --out.")
 
 
-def movement_target(ctx, action, recipient, expected_fingerprint):
+def movement_target(ctx, action, recipient, expected_fingerprint, invoice_box=None):
     """The public account of a withdrawal, or the invoice text for everything else."""
     target = None
     if recipient and action == "withdraw":
         target = resolve_address(ctx, recipient, "contact")
     elif recipient:
-        target = public_invoice(Path(recipient))
+        target = public_invoice(Path(recipient), invoice_box)
     if expected_fingerprint is not None and (
         action != "transfer" or not target or invoice_fingerprint(target) != expected_fingerprint
     ):
@@ -350,6 +366,7 @@ def prepare_movement(
     password=None,
     expected_network=None,
     expected_fingerprint=None,
+    invoice_key_file=None,
     authorize_record=False,
     review_only=False,
 ):
@@ -357,7 +374,13 @@ def prepare_movement(
     if action != "deposit" and not recipient:
         raise WalletError("recipient_required", "Provide a recipient with --to.")
     address = resolve_address(ctx, sender)
-    target = movement_target(ctx, action, recipient, expected_fingerprint)
+    target = movement_target(
+        ctx,
+        action,
+        recipient,
+        expected_fingerprint,
+        box(invoice_key_file) if invoice_key_file else None,
+    )
     chi_limit = USUAL_CHI[action] if chi_limit is None else chi_limit
     require_private_cap(chi_limit)
     require_output(out, review_only, authorize_record)

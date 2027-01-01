@@ -149,7 +149,7 @@ def test_engine_refusals_say_what_to_do(engine_text, code, said):
 
 
 @pytest.mark.parametrize(
-    ("command", "chi"), [("withdraw", 44_000), ("deposit", 5_600), ("prepare-spending", 5_600)]
+    ("command", "chi"), [("withdraw", 43_800), ("deposit", 5_600), ("prepare-spending", 5_600)]
 )
 def test_the_usual_fee_limit_needs_no_option(private, tmp_path, command, chi):
     private.node.allowance = "1"
@@ -176,9 +176,9 @@ def test_a_withdrawal_goes_to_the_own_account_unless_told_otherwise(private):
 
 def test_the_review_shows_the_highest_fee_in_xian(private):
     options = ["--from", SENDER, "--amount", "1", "--review-only"]
-    assert private.data("withdraw", "wallet", *options)["fee_ceiling"] == "88 XIAN (44,000 chi)"
+    assert private.data("withdraw", "wallet", *options)["fee_ceiling"] == "87.6 XIAN (43,800 chi)"
     private.node.rate = None
-    assert private.data("withdraw", "wallet", *options)["fee_ceiling"] == "44,000 chi"
+    assert private.data("withdraw", "wallet", *options)["fee_ceiling"] == "43,800 chi"
 
 
 @pytest.mark.parametrize(
@@ -187,7 +187,7 @@ def test_the_review_shows_the_highest_fee_in_xian(private):
         (
             ["withdraw", "wallet", "--amount", "1"],
             "10.5",
-            "Your public account has 10.5 XIAN. The network fee can be up to 88 XIAN.",
+            "Your public account has 10.5 XIAN. The network fee can be up to 87.6 XIAN.",
         ),
         (
             ["deposit", "wallet", "--amount", "20"],

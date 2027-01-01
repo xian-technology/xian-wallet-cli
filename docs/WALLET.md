@@ -505,7 +505,7 @@ deposit. Check the reported operation before signing. Both transactions charge
 the public account. To cancel an unused allowance, prepare `private revoke
 --from primary --out revoke.json`, approve, submit and confirm its receipt.
 Every step shows its fee limit in XIAN. Your node estimates it for the
-allowance. The wallet uses 5,600 chi for the deposit and 44,000 for a payment
+allowance. The wallet uses 5,600 chi for the deposit and 43,800 for a payment
 or withdrawal. Set another one with `--chi-limit`. The wallet checks the public balance before it builds a record.
 
 A payment always spends two private pieces. A balance that is one single piece
@@ -572,3 +572,80 @@ process that creates a native record needs `--authorize-record`. Earlier scripts
 must acknowledge that boundary. JSON preview and inbox responses now omit
 the relayable record bytes. The local proposal file remains the input to
 local approval and submission.
+
+### Encrypt an invoice and ask a sponsor to pay the fee
+
+Use the `private` subcommands below on the experimental network with test
+funds. An optional sponsor pays the public fee for a private payment.
+The sponsor does not need your wallet, password, invoice, amount or public
+account. A shared sponsor can reduce links to your usual account. Anyone
+watching the chain still sees the fee payer, timing and candidate inputs.
+The sponsor can link your handoff to the payment. Network and messaging
+metadata may identify you.
+
+The recipient runs these commands locally.
+
+```sh
+xian-wallet private exchange-key --out invoice.key
+xian-wallet private receive recipient.wallet --invoice-key-file invoice.key --out invoice.enc
+```
+
+Give the payer the encrypted invoice. Transfer its fresh key over a separate,
+authenticated private channel. Confirm the full SHA-256 fingerprint of the
+**decrypted** invoice independently. Keep key files owner-only (0600).
+For a self-funded payment, use `private send sender.wallet --from primary`
+with `--invoice-key-file invoice.key --to invoice.enc` and the usual amount
+and output options.
+
+For a sponsored payment, agree on the sponsor's public address and use a
+different fresh key. Replace uppercase placeholders with verified values.
+The private owner runs these commands and reviews the amount, recipient,
+pool and sponsor before authorizing the payment.
+
+```sh
+xian-wallet private exchange-key --out sponsor.key
+xian-wallet private request-sponsor sender.wallet --amount 1.25 \
+  --to invoice.enc --invoice-key-file invoice.key --invoice-fingerprint FINGERPRINT \
+  --sponsor SPONSOR_ADDRESS --key-file sponsor.key --delay-seconds 120 --out request.enc
+```
+
+Share only `request.enc` with that sponsor. Transfer its key separately
+and authenticate the printed request ID. Never reuse either key.
+**Sharing the record authorizes the movement.** The sponsor wallet waits
+for the requested delay (0 to 2,700 seconds), then accepts requests for
+15 minutes. Anyone with the decrypted record can submit it immediately
+or after expiry with another fee payer. The chain does not enforce this
+window or the requested sponsor. Check committed balances and receipts
+before creating another payment.
+
+The sponsor uses a separate wallet and a funded public account.
+The local verifier checks the record against authenticated history.
+A successful check creates an unsigned proposal. A competing transaction
+can still cause a fee on failure. Review the fee, record digest, network
+and proposal ID before approving.
+
+```sh
+xian-wallet private sponsor request.enc --from primary --key-file sponsor.key \
+  --request-id REQUEST_ID --max-chi 43800 --out pay.json
+xian-wallet preview pay.json
+xian-wallet approve pay.json --account primary --expected-proposal-id PROPOSAL_ID --out pay.approval.json
+xian-wallet submit pay.json --approval pay.approval.json
+```
+
+The proposal expires within five minutes and at the latest when the
+request expires. Check `receipt TX_HASH` before retrying. Keep the
+proposal on the sponsor's machine. This flow accepts only private
+payments. Deposits and withdrawals retain their public boundaries.
+
+### Local proving on desktop
+
+For a local SDK revision, set `XIAN_MATRICT_SDK_SOURCE` to the trusted
+xian-js checkout before running `scripts/install-matrict-engine.sh`.
+The installer checks out the pinned commit. WASM is the default.
+To enable the optional POSIX helper, build `xian-matrict-prove` from
+trusted xian-contracting sources and set `XIAN_MATRICT_NATIVE` to its
+absolute path and `XIAN_MATRICT_NATIVE_SHA256` to the independently
+verified lowercase SHA-256 of that build. The helper has access to
+sensitive inputs. Never accept this configuration from a payment or
+counterparty. The Node wallet checks the outputs and proof locally.
+A configured failure stops the spend. Unset both variables to use WASM.

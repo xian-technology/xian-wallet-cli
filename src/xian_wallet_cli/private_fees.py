@@ -9,7 +9,7 @@ from .domain import WalletError
 
 # Enough on a network with the usual costs. A private record is never sent to a node for an
 # estimate, so these are measured values. The other Xian wallets use the same ones.
-USUAL_CHI = {"deposit": 5_600, "transfer": 44_000, "withdraw": 44_000}
+USUAL_CHI = {"deposit": 5_600, "transfer": 43_800, "withdraw": 43_800}
 CENT = Decimal("0.01")
 
 

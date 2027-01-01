@@ -7,11 +7,15 @@ if [ "$#" -ne 1 ]; then
     exit 2
 fi
 
-sdk_revision=6ac3f05e7db2b252f3f496bf98bfdc1373b8968a
+sdk_revision=ea3bc339babd04c4768ca7714e95fd8a976a89b8
+source_repo=https://github.com/xian-technology/xian-js.git
+if [ -n "${XIAN_MATRICT_SDK_SOURCE:-}" ]; then
+    source_repo=$(CDPATH= cd -- "$XIAN_MATRICT_SDK_SOURCE" && pwd -P)
+fi
 mkdir "$1"
 cd "$1"
 git init --quiet
-git fetch --quiet --no-tags --depth 1 https://github.com/xian-technology/xian-js.git "$sdk_revision"
+git fetch --quiet --no-tags --depth 1 "$source_repo" "$sdk_revision"
 git checkout --quiet --detach FETCH_HEAD
 test "$(git rev-parse HEAD)" = "$sdk_revision"
 npm ci --ignore-scripts --no-audit --no-fund

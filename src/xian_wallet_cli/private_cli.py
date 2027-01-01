@@ -7,12 +7,13 @@ from typing import Annotated
 
 import typer
 
-from . import shielded
+from . import shielded, sponsorship
 from .accounts_cli import PasswordFile, password_for
 from .activity import Activity, by_sender, refresh_activity
 from .domain import NATIVE_POOL, WalletError, atom_amount, xian_value
 from .files import write_new
 from .matrict import ONE_PRIVATE_PIECE, execute, locked_backup, save_backup
+from .private_exchange import InvoiceKey, exchange_key
 from .private_fees import USUAL_CHI, read_public_xian
 from .profiles import resolve_address
 from .proposals import prepare_call
@@ -24,6 +25,9 @@ private = typer.Typer(
 private.command("create")(shielded.create)
 private.command("restore")(shielded.restore)
 private.command("receive")(shielded.invoice)
+private.command("exchange-key")(exchange_key)
+private.command("request-sponsor")(sponsorship.request_sponsor)
+private.command("sponsor")(sponsorship.sponsor)
 Amount = Annotated[str, typer.Option(help="XIAN, up to 8 decimal places (e.g. 0.00000010).")]
 Sender = Annotated[str, typer.Option("--from", help="Public account paying the transaction fee.")]
 Cap = Annotated[
@@ -79,6 +83,7 @@ def send(
     authorize_record: Authorize = False,
     review_only: ReviewOnly = False,
     invoice_fingerprint: Fingerprint = None,
+    invoice_key_file: InvoiceKey = None,
 ):
     """Prepare a private payment to an invoice. The fee payer is public."""
     shielded.prepare_movement(
@@ -93,6 +98,7 @@ def send(
         yes,
         chi_limit,
         expected_fingerprint=invoice_fingerprint,
+        invoice_key_file=invoice_key_file,
         authorize_record=authorize_record,
         review_only=review_only,
     )

@@ -6,6 +6,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+### Added
+
+- Encrypt one-time invoices and hand authorized private payments to a separately approving fee sponsor. Set the default payment and withdrawal budget to 43,800 chi.
+
 ### Breaking
 
 - Require pool state proofs for private sync. Recheck cached public pages in the wallet database and fetch only appended ranges.
