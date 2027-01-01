@@ -7,7 +7,7 @@ if [ "$#" -ne 1 ]; then
     exit 2
 fi
 
-sdk_revision=007af853996888f7c29e4882b6861b9f2ddf2dff
+sdk_revision=6ac3f05e7db2b252f3f496bf98bfdc1373b8968a
 mkdir "$1"
 cd "$1"
 git init --quiet

@@ -489,6 +489,11 @@ def test_bearer_draft_requires_explicit_owner_authorization_and_hides_record(tmp
         return {"pool_id": "bc" * 32}, {"height": 10}
 
     monkeypatch.setattr("xian_wallet_cli.cli.Output.node", lambda self: Node())
+
+    async def checkpoint(*_args):
+        return {"pool_id": "bc" * 32}, 10
+
+    monkeypatch.setattr(shielded, "finalized_checkpoint", checkpoint)
     monkeypatch.setattr(shielded, "finalized_history", history)
     review = run(tmp_path, *args, "--review-only")
     assert review.exit_code == 0, review.stdout

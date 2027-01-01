@@ -22,7 +22,7 @@ from .domain import (
 )
 from .files import write_new
 from .matrict import execute, inspect_record, locked_backup, save_backup
-from .matrict_history import finalized_history, pool_scope
+from .matrict_history import finalized_checkpoint, finalized_history, pool_scope
 from .private_fees import USUAL_CHI, read_public_xian
 from .profiles import resolve_address
 from .proposals import prepare_call
@@ -185,7 +185,7 @@ def scan_data(ctx, backup, password_file):
     async def read():
         node = ctx.obj.node()
         network = await node.identity()
-        return network, await finalized_history(node, network)
+        return network, await finalized_history(node, network, ctx.obj.store)
 
     network, (scope, history) = asyncio.run(read())
     with locked_backup(backup) as old:
@@ -378,13 +378,17 @@ def prepare_movement(
         (await current_private_fee_limit(node, network)).check(chi_limit)
         public = await read_public_xian(node, address)
         public.require(chi_limit, xian_value(amount) if action == "deposit" else "0")
-        scope, history = await finalized_history(node, network)
+        if review_only:
+            scope, height = await finalized_checkpoint(node, network)
+        else:
+            scope, history = await finalized_history(node, network, ctx.obj.store)
+            height = history["height"]
         review = {
             **movement_review(action, amount, target),
             "public_fee_payer": address,
             "network": network.chain_id,
             "pool_id": scope["pool_id"],
-            "verified_block": history["height"],
+            "verified_block": height,
             "fee_ceiling": public.fee_text(chi_limit),
             "visible_on_chain": VISIBLE_ON_CHAIN[action],
             "record_authority": (

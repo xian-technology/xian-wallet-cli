@@ -110,6 +110,11 @@ def private(tmp_path, monkeypatch):
         return plan
 
     monkeypatch.setattr(cli.Output, "node", lambda self: case.node)
+
+    async def checkpoint(*_args):
+        return {"pool_id": "bc" * 32}, 10
+
+    monkeypatch.setattr(shielded, "finalized_checkpoint", checkpoint)
     monkeypatch.setattr(shielded, "finalized_history", history)
     monkeypatch.setattr(shielded, "execute", execute)
     monkeypatch.setattr(private_cli, "execute", execute)

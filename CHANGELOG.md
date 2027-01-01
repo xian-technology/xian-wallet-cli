@@ -6,6 +6,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+### Breaking
+
+- Require pool state proofs for private sync. Recheck cached public pages in the wallet database and fetch only appended ranges.
+
 ## 0.9.0 - 2027-01-01
 
 ### Added

@@ -4,8 +4,8 @@ requires-python = "==3.14.*"
 
 [manifest]
 overrides = [
-    { name = "xian-tech-accounts", extras = ["hybrid"], git = "https://github.com/xian-technology/xian-contracting?subdirectory=packages%2Fxian-accounts&rev=5c6998e0dd119a7da67a0302a5e42aae7d2b4d96" },
-    { name = "xian-tech-runtime-types", git = "https://github.com/xian-technology/xian-contracting?subdirectory=packages%2Fxian-runtime-types&rev=5c6998e0dd119a7da67a0302a5e42aae7d2b4d96" },
+    { name = "xian-tech-accounts", extras = ["hybrid"], git = "https://github.com/xian-technology/xian-contracting?subdirectory=packages%2Fxian-accounts&rev=28ca9015ae973439e5e62483fca3dc3379b24d7e" },
+    { name = "xian-tech-runtime-types", git = "https://github.com/xian-technology/xian-contracting?subdirectory=packages%2Fxian-runtime-types&rev=28ca9015ae973439e5e62483fca3dc3379b24d7e" },
 ]
 
 [[package]]
@@ -782,7 +782,7 @@ wheels = [
 [[package]]
 name = "xian-tech-accounts"
 version = "0.3.0"
-source = { git = "https://github.com/xian-technology/xian-contracting?subdirectory=packages%2Fxian-accounts&rev=5c6998e0dd119a7da67a0302a5e42aae7d2b4d96#5c6998e0dd119a7da67a0302a5e42aae7d2b4d96" }
+source = { git = "https://github.com/xian-technology/xian-contracting?subdirectory=packages%2Fxian-accounts&rev=28ca9015ae973439e5e62483fca3dc3379b24d7e#28ca9015ae973439e5e62483fca3dc3379b24d7e" }
 dependencies = [
     { name = "pynacl" },
 ]
@@ -795,7 +795,7 @@ hybrid = [
 [[package]]
 name = "xian-tech-py"
 version = "0.10.0"
-source = { git = "https://github.com/xian-technology/xian-py.git?rev=e4950ddb2bf339cc9b79c30ed12003f4538677c4#e4950ddb2bf339cc9b79c30ed12003f4538677c4" }
+source = { git = "https://github.com/xian-technology/xian-py.git?rev=af4a4436bbe754de7f5326f9283b6a4238422801#af4a4436bbe754de7f5326f9283b6a4238422801" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pynacl" },
@@ -815,7 +815,7 @@ hybrid = [
 [[package]]
 name = "xian-tech-runtime-types"
 version = "0.2.0"
-source = { git = "https://github.com/xian-technology/xian-contracting?subdirectory=packages%2Fxian-runtime-types&rev=5c6998e0dd119a7da67a0302a5e42aae7d2b4d96#5c6998e0dd119a7da67a0302a5e42aae7d2b4d96" }
+source = { git = "https://github.com/xian-technology/xian-contracting?subdirectory=packages%2Fxian-runtime-types&rev=28ca9015ae973439e5e62483fca3dc3379b24d7e#28ca9015ae973439e5e62483fca3dc3379b24d7e" }
 
 [[package]]
 name = "xian-tech-wallet-cli"
@@ -852,7 +852,7 @@ requires-dist = [
     { name = "textual", specifier = ">=6,<9" },
     { name = "typer", specifier = ">=0.29.3,<1" },
     { name = "xian-tech-accounts", extras = ["hybrid"], specifier = ">=0.3.0,<0.4" },
-    { name = "xian-tech-py", extras = ["hd", "hybrid"], git = "https://github.com/xian-technology/xian-py.git?rev=e4950ddb2bf339cc9b79c30ed12003f4538677c4" },
+    { name = "xian-tech-py", extras = ["hd", "hybrid"], git = "https://github.com/xian-technology/xian-py.git?rev=af4a4436bbe754de7f5326f9283b6a4238422801" },
     { name = "xian-tech-runtime-types", specifier = ">=0.2.0,<0.3" },
     { name = "yarl", specifier = ">=1.20,<2" },
 ]

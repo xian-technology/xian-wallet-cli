@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from pool_vectors import vectors
 from typer.testing import CliRunner
 
 from xian_wallet_cli import cli
@@ -37,17 +38,19 @@ class FinalizedRecords:
     async def matrict_page(self, path):
         height = 1 + len(self.notes)
         s = {**SCOPE, "height": height, "note_count": len(self.notes), "serial_count": 0}
-        if path == "/matrict/status":
-            return s
-        assert path == f"/matrict/notes/start=0/limit={len(self.notes)}"
-        return {**s, "start": 0, "next": len(self.notes), "notes": self.notes}
+        root, proofs = vectors(SCOPE["pool_id"], self.notes)
+        s["app_hash"] = root
+        if path in ("/matrict/status", "/matrict/status/proof=1"):
+            return s | {"proofs": proofs[:4]}
+        assert path == f"/matrict/notes/start=0/limit={len(self.notes)}/proof=1"
+        return {**s, "proofs": proofs[4:], "start": 0, "next": len(self.notes), "notes": self.notes}
 
     async def matrict_commit(self, height):
         return {
             "header": {
                 "chain_id": "wallet-test",
                 "height": str(height),
-                "app_hash": SCOPE["app_hash"],
+                "app_hash": vectors(SCOPE["pool_id"], self.notes)[0],
             },
             "commit": {"height": str(height), "block_id": {"hash": f"{height:064x}"}},
         }

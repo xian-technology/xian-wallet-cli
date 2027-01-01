@@ -38,13 +38,13 @@ dev = ["pytest>=9,<10", "pytest-cov>=7,<8", "ruff>=0.15,<0.16"]
 [tool.uv]
 # The unreleased SDK uses sibling paths. Pin those sources for standalone checkouts.
 override-dependencies = [
-    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting@5c6998e0dd119a7da67a0302a5e42aae7d2b4d96#subdirectory=packages/xian-accounts",
-    "xian-tech-runtime-types @ git+https://github.com/xian-technology/xian-contracting@5c6998e0dd119a7da67a0302a5e42aae7d2b4d96#subdirectory=packages/xian-runtime-types",
+    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting@28ca9015ae973439e5e62483fca3dc3379b24d7e#subdirectory=packages/xian-accounts",
+    "xian-tech-runtime-types @ git+https://github.com/xian-technology/xian-contracting@28ca9015ae973439e5e62483fca3dc3379b24d7e#subdirectory=packages/xian-runtime-types",
 ]
 
 [tool.uv.sources]
 # Remove these Git pins after the SDK and runtime types ship on PyPI.
-xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "e4950ddb2bf339cc9b79c30ed12003f4538677c4" }
+xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "af4a4436bbe754de7f5326f9283b6a4238422801" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -475,10 +475,16 @@ Both preparation and signing require this node to report its committed
 paid-metered fee policy. Choose at most the chain’s current per-transaction
 chi limit. The wallet bounds its public allowance estimate by the same policy.
 You can inspect a previously prepared proposal offline with `preview`.
-The backend scans the full committed note and serial lists, with bounded
-pages and checks against block headers. The full node supplies application
-state. Saving a first-block hash alone does not authenticate arbitrary RPC
-answers. Proof generation and decryption use the owner's machine.
+A movement preview with `--review-only` checks the pool and committed height
+without downloading notes or serials. Creating the record still requires
+the complete verified ledger.
+The first scan checks the committed counts and every public row with V4
+state proofs. Later commands recheck public pages in the owner-only wallet
+database and request only missing ranges. The node sees public ranges and
+checkpoint heights. Use a validating node you trust for the headers. A
+missing or conflicting proof stops the scan. The cache contains no ownership
+information and cannot replace an encrypted private backup.
+Proof generation and decryption use the owner's machine.
 
 In the dashboard (`xian-wallet ui`), open **Private XIAN** and choose an
 action. The wallet continues in your terminal, prompts for local files and
