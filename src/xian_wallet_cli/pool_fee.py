@@ -14,7 +14,7 @@ from .chain_apps import owner_review
 from .domain import NATIVE_POOL, WalletError, atom_amount, xian_value
 from .files import write_new
 from .matrict import execute, locked_backup, save_backup
-from .matrict_history import finalized_history
+from .matrict_history import finalized_checkpoint, finalized_history
 from .private_exchange import InvoiceKey, box
 from .shielded import ReviewOnly, encrypted_result, movement_review, movement_target
 
@@ -23,18 +23,21 @@ CHI = {"withdraw": 45000, "transfer": 90000, "single": 45000}
 
 async def price(node, network, action):
     limit = await current_private_fee_limit(node, network)
-    limit.check(CHI[action])
-    if await node.state(NATIVE_POOL, "private_fees_v1") is not True:
-        raise WalletError("private_fee_disabled", "The selected pool does not enable private fees.")
-    if action == "single" and await node.state(NATIVE_POOL, "single_proof_fees_v2") is not True:
-        raise WalletError("private_fee_disabled", "Single-proof fees are disabled on this pool.")
+    # Finish the same reads before any mode-dependent refusal, including on legacy pools.
+    fees = await node.state(NATIVE_POOL, "private_fees_v1")
+    single = await node.state(NATIVE_POOL, "single_proof_fees_v2")
     rate = await node.state("chi_cost", "S", "value")
+    if await node.identity() != network:
+        raise WalletError("network_mismatch", "The selected network changed.")
+    limit.check(CHI[action])
+    if fees is not True:
+        raise WalletError("private_fee_disabled", "The selected pool does not enable private fees.")
+    if action == "single" and single is not True:
+        raise WalletError("private_fee_disabled", "Single-proof fees are disabled on this pool.")
     if type(rate) is not int or rate <= 0 or CHI[action] * 100_000_000 % rate:
         raise WalletError(
             "invalid_private_rate", "The fee does not have an exact whole-atom price."
         )
-    if await node.identity() != network:
-        raise WalletError("network_mismatch", "The selected network changed.")
     return {
         "approvedAtoms": str(CHI[action] * 100_000_000 // rate),
         "policy": {"chiRate": str(rate), "txFeeMode": "paid_metered", "maxTxChi": limit.max_tx_chi},
@@ -135,8 +138,11 @@ def spend(
     async def run():
         node = ctx.obj.node()
         network = await node.identity()
+        if review_only:
+            scope, _ = await finalized_checkpoint(node, network)
+        else:
+            scope, history = await finalized_history(node, network, ctx.obj.store)
         quote = await price(node, network, mode)
-        scope, history = await finalized_history(node, network, ctx.obj.store)
         cost = quote["approvedAtoms"]
         review = {
             **movement_review(action, atoms, target),

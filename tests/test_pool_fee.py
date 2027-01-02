@@ -32,6 +32,30 @@ class Node:
         assert hashlib.sha256(raw).hexdigest().upper() == tx_hash
 
 
+@pytest.mark.parametrize("enabled", [True, False, None])
+def test_quote_requests_do_not_disclose_the_fee_mode(enabled):
+    class Observed(Node):
+        async def state(self, *keys):
+            requests.append(keys)
+            return await super().state(*keys)
+
+    node = Observed()
+    node.single = enabled
+    network = asyncio.run(node.identity())
+    for mode in ("transfer", "single", "withdraw"):
+        requests = []
+        if mode == "single" and enabled is not True:
+            with pytest.raises(WalletError, match="Single-proof fees are disabled"):
+                asyncio.run(pool_fee.price(node, network, mode))
+        else:
+            asyncio.run(pool_fee.price(node, network, mode))
+        assert requests == [
+            (NATIVE_POOL, "private_fees_v1"),
+            (NATIVE_POOL, "single_proof_fees_v2"),
+            ("chi_cost", "S", "value"),
+        ]
+
+
 def test_prices():
     node = Node()
     network = asyncio.run(node.identity())
@@ -90,6 +114,7 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
     async def history(*_):
         return {"pool_id": "ab" * 32, "pool": NATIVE_POOL, "chain_id": "local"}, {}
 
+    monkeypatch.setattr(pool_fee, "finalized_checkpoint", history)
     monkeypatch.setattr(pool_fee, "finalized_history", history)
     monkeypatch.setattr(pool_fee, "password_for", lambda *a, **kw: "disposable-test")
     monkeypatch.setattr(pool_fee, "locked_backup", lambda _: nullcontext({}))
