@@ -112,17 +112,28 @@ def review_id(*, mode, network, pool_id, target, atoms, cost, backup):
 
 
 def _check_submission(review_only, authorize_and_submit, receipt, fee, as_json, expected):
-    if review_only and (authorize_and_submit or expected is not None):
-        raise WalletError("invalid_options", "Choose review or submission.")
+    if review_only:
+        if authorize_and_submit or expected is not None:
+            raise WalletError("invalid_options", "Choose review or submission.")
+        return
     if authorize_and_submit and not expected:
         raise WalletError("private_fee_approval", "Provide the --review-id approved by the owner.")
-    if not review_only and (
-        receipt is None or fee is None or (as_json and not authorize_and_submit)
-    ):
+    if as_json and not authorize_and_submit:
         raise WalletError(
-            "private_fee_approval",
-            "Provide --receipt and --fee. JSON submission also requires --authorize-and-submit.",
+            "private_fee_approval", "JSON submission requires --authorize-and-submit."
         )
+    if None in (receipt, fee):
+        raise WalletError("private_fee_approval", "Provide --receipt and --fee.")
+
+
+def _confirm(ctx, review, expected, fee, cost, authorize_and_submit):
+    if expected is not None and expected != review["review_id"]:
+        raise WalletError(
+            "private_fee_mismatch", "The private spend differs from the approved preview."
+        )
+    if atom_amount(fee) != cost:
+        raise WalletError("private_fee_mismatch", "Review the exact current private fee again.")
+    owner_review(ctx, review, authorize_and_submit, "Spend these private funds and submit now?")
 
 
 def spend(
@@ -197,17 +208,7 @@ def spend(
             )
             if review_only:
                 return review
-            if expected is not None and expected != review["review_id"]:
-                raise WalletError(
-                    "private_fee_mismatch", "The private spend differs from the approved preview."
-                )
-            if atom_amount(fee) != cost:
-                raise WalletError(
-                    "private_fee_mismatch", "Review the exact current private fee again."
-                )
-            owner_review(
-                ctx, review, authorize_and_submit, "Spend these private funds and submit now?"
-            )
+            _confirm(ctx, review, expected, fee, cost, authorize_and_submit)
             password = password_for(ctx, password_file, wallet="Private wallet")
             result = execute(
                 "private-fee-" + mode,

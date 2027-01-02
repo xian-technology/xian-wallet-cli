@@ -114,8 +114,19 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
     async def history(*_):
         return {"pool_id": "ab" * 32, "pool": NATIVE_POOL, "chain_id": "local"}, {}
 
-    monkeypatch.setattr(pool_fee, "finalized_checkpoint", history)
-    monkeypatch.setattr(pool_fee, "finalized_history", history)
+    reads = []
+
+    async def checkpoint(*args):
+        reads.append("status")
+        scope, _ = await history(*args)
+        return scope, 1
+
+    async def complete(*args):
+        reads.append("all records")
+        return await history(*args)
+
+    monkeypatch.setattr(pool_fee, "finalized_checkpoint", checkpoint)
+    monkeypatch.setattr(pool_fee, "finalized_history", complete)
     monkeypatch.setattr(pool_fee, "password_for", lambda *a, **kw: "disposable-test")
     wallet = {"ciphertext": "first"}
     monkeypatch.setattr(pool_fee, "locked_backup", lambda _: nullcontext(wallet))
@@ -168,6 +179,7 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
     assert run("--review-only", "--authorize-and-submit").exit_code != 0
     review = run("--review-only")
     assert review.exit_code == 0, review.output
+    assert reads == ["status"]
     assert json.loads(review.stdout)["data"]["total_xian"] == str(200 + price)
     assert not calls
     assert run("--fee", str(price), "--receipt", str(receipt)).exit_code != 0
@@ -177,6 +189,8 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
     assert run(*submit).exit_code != 0
     approved = json.loads(review.stdout)["data"]["review_id"]
     assert len(approved) == 64
+    assert run("--review-only", "--review-id", approved).exit_code != 0
+    assert run(*submit, "--review-id", approved, "--fee", "179").exit_code != 0
     assert run(*submit, "--review-id", "0" * 64).exit_code != 0
     submit += ["--review-id", approved]
     original = invoice.read_text()
@@ -189,6 +203,7 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
     assert not calls and not receipt.exists()
     sent = run(*submit)
     assert sent.exit_code == 0, sent.output
+    assert reads[-1] == "all records"
     assert calls == ["private-fee-single" if single else "private-fee-transfer"]
     assert receipt.read_text().strip() == tx_hash and node.sent == raw
 
