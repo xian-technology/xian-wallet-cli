@@ -167,10 +167,9 @@ export XIAN_MATRICT_ENGINE_SHA256="PASTE_THE_INSTALLER_DIGEST"
 
 Use the SHA-256 printed by the trusted installer. Save it separately from the bundle in your protected local configuration. The CLI ignores wallet executables on `PATH`. It checks the owner-only bundle and the absolute Node executable before each launch. Keep Node, its libraries and installation directories under trusted control. After a runtime or SDK change, rebuild from trusted sources in a new location and approve the new digest. Never recalculate the pin from an existing file at launch or accept a pin from an invoice.
 
-For the experimental [private fee command](docs/WALLET.md#pay-the-fee-from-private-xian)
-use the matching **local** sibling `xian-js` checkout. The installer above
-pins the published engine. To use the local engine from this repository root,
-run the following in a shell with the local CLI installed.
+The pinned build supports the experimental [private fee command](docs/WALLET.md#pay-the-fee-from-private-xian)
+on opted-in local networks. For SDK development, you can instead package a trusted
+matching sibling checkout from this repository root. Choose a new bundle file.
 
 ```bash
 (cd ../xian-js && npm ci --ignore-scripts && npm run build)

@@ -8,7 +8,7 @@ if [ "$#" -ne 1 ]; then
 fi
 
 scripts=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
-sdk_revision=ea3bc339babd04c4768ca7714e95fd8a976a89b8
+sdk_revision=3b3647e9bb45a2a3bbb95e55f970ebfe6c3423bb
 source_repo=https://github.com/xian-technology/xian-js.git
 if [ -n "${XIAN_MATRICT_SDK_SOURCE:-}" ]; then
     source_repo=$(CDPATH= cd -- "$XIAN_MATRICT_SDK_SOURCE" && pwd -P)

@@ -8,10 +8,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Added
 
+- Preview and submit private payments or withdrawals with the fee paid from private notes on opted-in test networks. Use `--single-proof` for the separately enabled transfer mode.
 - Encrypt one-time invoices and hand authorized private payments to a separately approving fee sponsor. Set the default payment and withdrawal budget to 43,800 chi.
 
 ### Breaking
 
+- Private wallet commands require a pinned engine bundle. Run the installer and set `XIAN_MATRICT_ENGINE` and `XIAN_MATRICT_ENGINE_SHA256`. For unattended private spends, pass the owner-approved preview ID with `--review-id`.
 - Require pool state proofs for private sync. Recheck cached public pages in the wallet database and fetch only appended ranges.
 
 ## 0.9.0 - 2027-01-01
