@@ -117,7 +117,8 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
     monkeypatch.setattr(pool_fee, "finalized_checkpoint", history)
     monkeypatch.setattr(pool_fee, "finalized_history", history)
     monkeypatch.setattr(pool_fee, "password_for", lambda *a, **kw: "disposable-test")
-    monkeypatch.setattr(pool_fee, "locked_backup", lambda _: nullcontext({}))
+    wallet = {"ciphertext": "first"}
+    monkeypatch.setattr(pool_fee, "locked_backup", lambda _: nullcontext(wallet))
     monkeypatch.setattr(pool_fee, "save_backup", lambda *a, **kw: None)
     price = 90 if single else 180
     raw = bytearray(97253 if single else 194995)
@@ -172,10 +173,47 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
     assert run("--fee", str(price), "--receipt", str(receipt)).exit_code != 0
     assert run("--fee", "179", "--receipt", str(receipt), "--authorize-and-submit").exit_code != 0
     assert not calls and not receipt.exists()
-    sent = run("--fee", str(price), "--receipt", str(receipt), "--authorize-and-submit")
+    submit = ["--fee", str(price), "--receipt", str(receipt), "--authorize-and-submit"]
+    assert run(*submit).exit_code != 0
+    approved = json.loads(review.stdout)["data"]["review_id"]
+    assert len(approved) == 64
+    assert run(*submit, "--review-id", "0" * 64).exit_code != 0
+    submit += ["--review-id", approved]
+    original = invoice.read_text()
+    invoice.write_text("xmi1:" + "B" * 12864)
+    assert run(*submit).exit_code != 0
+    invoice.write_text(original)
+    wallet["ciphertext"] = "changed"
+    assert run(*submit).exit_code != 0
+    wallet["ciphertext"] = "first"
+    assert not calls and not receipt.exists()
+    sent = run(*submit)
     assert sent.exit_code == 0, sent.output
     assert calls == ["private-fee-single" if single else "private-fee-transfer"]
     assert receipt.read_text().strip() == tx_hash and node.sent == raw
+
+
+def test_review_id_binds_all_approval_fields():
+    kwargs = dict(
+        mode="single",
+        network=asyncio.run(Node().identity()),
+        pool_id="ab" * 32,
+        target="private invoice",
+        atoms="200",
+        cost="90",
+        backup={"ciphertext": "a"},
+    )
+    expected = pool_fee.review_id(**kwargs)
+    for key, value in {
+        "mode": "transfer",
+        "target": "other",
+        "pool_id": "ba" * 32,
+        "network": Network(chain_id="local", first_block_hash="DE" * 32),
+        "atoms": "201",
+        "cost": "91",
+        "backup": {"ciphertext": "b"},
+    }.items():
+        assert pool_fee.review_id(**{**kwargs, key: value}) != expected
 
 
 def test_single_frame_rejects_mismatched_review():

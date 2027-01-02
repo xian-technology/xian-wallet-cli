@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import hashlib
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -91,9 +92,30 @@ def _payment_mode(invoice, withdraw_to, invoice_key_file, single_proof):
     return action, "single" if single_proof else action
 
 
-def _check_submission(review_only, authorize_and_submit, receipt, fee, as_json):
-    if review_only and authorize_and_submit:
+def review_id(*, mode, network, pool_id, target, atoms, cost, backup):
+    """Local comparison only. Bind the exact invoice and wallet state without publishing either."""
+    intent = [
+        "xian-private-spend-v1",
+        network.chain_id,
+        network.first_block_hash,
+        pool_id,
+        mode,
+        CHI[mode],
+        target,
+        atoms,
+        cost,
+        backup,
+    ]
+    return hashlib.sha256(
+        json.dumps(intent, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _check_submission(review_only, authorize_and_submit, receipt, fee, as_json, expected):
+    if review_only and (authorize_and_submit or expected is not None):
         raise WalletError("invalid_options", "Choose review or submission.")
+    if authorize_and_submit and not expected:
+        raise WalletError("private_fee_approval", "Provide the --review-id approved by the owner.")
     if not review_only and (
         receipt is None or fee is None or (as_json and not authorize_and_submit)
     ):
@@ -119,13 +141,19 @@ def spend(
     ] = False,
     review_only: ReviewOnly = False,
     authorize_and_submit: Annotated[bool, typer.Option("--authorize-and-submit")] = False,
+    expected: Annotated[
+        str | None,
+        typer.Option(
+            "--review-id", help="Owner-approved preview ID. Required for unattended submission."
+        ),
+    ] = None,
     password_file: PasswordFile = None,
     invoice_key_file: InvoiceKey = None,
     invoice_fingerprint: str | None = None,
 ):
     """Pay an invoice or withdraw with the fee taken from private notes. Test networks only."""
     action, mode = _payment_mode(invoice, withdraw_to, invoice_key_file, single_proof)
-    _check_submission(review_only, authorize_and_submit, receipt, fee, ctx.obj.as_json)
+    _check_submission(review_only, authorize_and_submit, receipt, fee, ctx.obj.as_json, expected)
     target = movement_target(
         ctx,
         action,
@@ -147,7 +175,9 @@ def spend(
         review = {
             **movement_review(action, atoms, target),
             "chain": network.chain_id,
+            "first_block_hash": network.first_block_hash,
             "pool_id": scope["pool_id"],
+            "mode": mode,
             "fee_xian": xian_value(cost),
             "fee_source": "private notes",
             "total_xian": xian_value(int(atoms) + int(cost)),
@@ -155,13 +185,30 @@ def spend(
             "proofs": 2 if mode == "transfer" else 1,
             "public": "Time, fee, operation, candidates and any public withdrawal.",
         }
-        if review_only:
-            return review
-        if atom_amount(fee) != cost:
-            raise WalletError("private_fee_mismatch", "Review the exact current private fee again.")
-        owner_review(ctx, review, authorize_and_submit, "Spend these private funds and submit now?")
-        password = password_for(ctx, password_file, wallet="Private wallet")
         with locked_backup(wallet) as old:
+            review["review_id"] = review_id(
+                mode=mode,
+                network=network,
+                pool_id=scope["pool_id"],
+                target=target,
+                atoms=atoms,
+                cost=cost,
+                backup=old,
+            )
+            if review_only:
+                return review
+            if expected is not None and expected != review["review_id"]:
+                raise WalletError(
+                    "private_fee_mismatch", "The private spend differs from the approved preview."
+                )
+            if atom_amount(fee) != cost:
+                raise WalletError(
+                    "private_fee_mismatch", "Review the exact current private fee again."
+                )
+            owner_review(
+                ctx, review, authorize_and_submit, "Spend these private funds and submit now?"
+            )
+            password = password_for(ctx, password_file, wallet="Private wallet")
             result = execute(
                 "private-fee-" + mode,
                 scope,
