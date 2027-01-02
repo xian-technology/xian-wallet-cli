@@ -465,9 +465,12 @@ backup. The public fee-paying account signs each outer transaction. Its address
 and network connection are visible. Deposits disclose their amount and
 withdrawals disclose their amount and public destination.
 
-Build the pinned engine as the [README](../README.md#private-xian) shows and
-keep its `xian-matrict-wallet` executable on PATH. The executable loads the packaged
-WASM prover locally. Select a profile pinned to your own verifying node.
+Build the pinned engine as the [README](../README.md#private-xian) shows.
+Set `XIAN_MATRICT_ENGINE` to the absolute path of the owner-only bundle and
+`XIAN_MATRICT_ENGINE_SHA256` to its separately approved installation digest.
+The bundle includes the JavaScript dependencies and WASM prover. Rebuild and
+review it after a Node upgrade. The CLI ignores `NODE_OPTIONS`, `NODE_PATH`,
+`XIAN_MATRICT_WASM` and wallet executables on `PATH`. Select a profile pinned to your own verifying node.
 The public allowance requires transaction simulation. Operators can enable
 `simulation_enabled` on a private RPC endpoint. Native pool records use
 a locally chosen fee ceiling and stay on the owner’s device until submission.
@@ -577,7 +580,7 @@ local approval and submission.
 
 Only a fresh experimental network built with `private_fees=True` and the matching local wallet engine supports this command. Use test funds. The existing public fee and optional sponsor workflows remain available.
 
-Preview a private invoice payment on the owner's machine. The review does not sign anything.
+Preview a private invoice payment on the owner's machine. The preview verifies the pool checkpoint and reads the encrypted wallet locally without requesting its password or signing. It requests the same capabilities and price in every mode. A remote node can still observe your connection and timing. Submission verifies the complete history.
 
 ```sh
 xian-wallet private spend private.wallet --invoice bob.invoice --amount 200 --review-only
@@ -589,7 +592,9 @@ Check the chain, pool, invoice fingerprint, amount, fee and total. If the review
 xian-wallet private spend private.wallet --invoice bob.invoice --amount 200 --fee 180 --receipt payment.hash
 ```
 
-For a withdrawal, replace `--invoice bob.invoice` with `--withdraw-to PUBLIC_ADDRESS`. The amount is the net payout. Review its own fee. A changed price stops submission. In JSON mode, submission also requires explicit owner authorization with `--authorize-and-submit`.
+For a withdrawal, replace `--invoice bob.invoice` with `--withdraw-to PUBLIC_ADDRESS`. The amount is the net payout. Review its own fee. A changed price stops submission. Interactive submission prompts for confirmation.
+
+For unattended submission, have the owner review the preview from `xian-wallet --json private spend ... --review-only`. Retain its `data.review_id` locally. Pass `--authorize-and-submit --review-id APPROVED_ID` together with the exact `--fee` and a new `--receipt` path. JSON submission requires these options. The ID binds the chain and first block, pool, mode, exact invoice or withdrawal destination, amount, fee and encrypted wallet state. A changed wallet, including a sync that rewrites the backup, requires a fresh review. The ID checks consistency with a prior preview. It cannot authenticate the owner. Never automatically approve a freshly recomputed ID. Keep the password and approval process under owner control.
 
 The original two-proof payment needs four spendable notes in two separate pairs and enough cover for two disjoint sets of 100 references. A withdrawal needs one pair and 100 references. A sufficient total balance alone may be unusable. This mode never falls back to a public payer.
 

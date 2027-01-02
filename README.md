@@ -161,8 +161,11 @@ Node.js 24 and npm. From a source checkout, choose an unused directory:
 
 ```bash
 sh scripts/install-matrict-engine.sh "$HOME/xian-matrict-sdk"
-export PATH="$HOME/xian-matrict-sdk/node_modules/.bin:$PATH"
+export XIAN_MATRICT_ENGINE="$HOME/xian-matrict-sdk/wallet-engine.json"
+export XIAN_MATRICT_ENGINE_SHA256="PASTE_THE_INSTALLER_DIGEST"
 ```
+
+Use the SHA-256 printed by the trusted installer. Save it separately from the bundle in your protected local configuration. The CLI ignores wallet executables on `PATH`. It checks the owner-only bundle and the absolute Node executable before each launch. Keep Node, its libraries and installation directories under trusted control. After a runtime or SDK change, rebuild from trusted sources in a new location and approve the new digest. Never recalculate the pin from an existing file at launch or accept a pin from an invoice.
 
 For the experimental [private fee command](docs/WALLET.md#pay-the-fee-from-private-xian)
 use the matching **local** sibling `xian-js` checkout. The installer above
@@ -171,7 +174,9 @@ run the following in a shell with the local CLI installed.
 
 ```bash
 (cd ../xian-js && npm ci --ignore-scripts && npm run build)
-export PATH="$PWD/../xian-js/node_modules/.bin:$PATH"
+export XIAN_MATRICT_ENGINE="$HOME/xian-local-wallet-engine.json"
+XIAN_MATRICT_ENGINE_SHA256=$(node scripts/pack-matrict-engine.mjs ../xian-js "$XIAN_MATRICT_ENGINE")
+export XIAN_MATRICT_ENGINE_SHA256
 xian-wallet private spend --help
 ```
 
