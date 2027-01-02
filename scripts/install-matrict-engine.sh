@@ -7,6 +7,7 @@ if [ "$#" -ne 1 ]; then
     exit 2
 fi
 
+scripts=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 sdk_revision=ea3bc339babd04c4768ca7714e95fd8a976a89b8
 source_repo=https://github.com/xian-technology/xian-js.git
 if [ -n "${XIAN_MATRICT_SDK_SOURCE:-}" ]; then
@@ -22,4 +23,5 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run build --workspace @xian-tech/types
 npm run build --workspace @xian-tech/client
 test -x node_modules/.bin/xian-matrict-wallet
-printf 'Wallet engine built in %s/node_modules/.bin\n' "$(pwd)"
+digest=$(node "$scripts/pack-matrict-engine.mjs" . wallet-engine.json)
+printf 'XIAN_MATRICT_ENGINE=%s/wallet-engine.json\nXIAN_MATRICT_ENGINE_SHA256=%s\n' "$(pwd -P)" "$digest"

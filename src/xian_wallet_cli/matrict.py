@@ -7,12 +7,12 @@ import json
 import os
 import re
 import stat
-import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .domain import WalletError
+from .engine import run_engine
 from .files import read_private_text, write_new_bytes
 
 MAX_BACKUP_BYTES = 64 * 1024 * 1024
@@ -85,24 +85,7 @@ def execute(op: str, scope: dict, password: str | None = None, **fields) -> dict
     request = {"version": 1, "op": op, "scope": scope, **fields}
     if password is not None:
         request["password"] = password
-    try:
-        proc = subprocess.run(
-            ["xian-matrict-wallet"],
-            input=json.dumps(request, separators=(",", ":")).encode(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=180,
-            check=False,
-        )
-    except FileNotFoundError as exc:
-        raise WalletError(
-            "engine_unavailable",
-            "Private XIAN requires the local wallet engine. See scripts/install-matrict-engine.sh "
-            "and add the installed bin directory to PATH.",
-        ) from exc
-    except subprocess.TimeoutExpired as exc:
-        raise WalletError("engine_timeout", "The local MatRiCT+ engine timed out.") from exc
-    return engine_reply(proc)
+    return engine_reply(run_engine(request))
 
 
 def engine_reply(proc) -> dict:

@@ -58,7 +58,9 @@ jobs:
         run: |
           sh scripts/install-matrict-engine.sh "$RUNNER_TEMP/matrict-sdk"
           npm --prefix "$RUNNER_TEMP/matrict-sdk" audit --include=dev --audit-level=info
-          echo "$RUNNER_TEMP/matrict-sdk/node_modules/.bin" >> "$GITHUB_PATH"
+          engine="$RUNNER_TEMP/matrict-sdk/wallet-engine.json"
+          echo "XIAN_MATRICT_ENGINE=$engine" >> "$GITHUB_ENV"
+          echo "XIAN_MATRICT_ENGINE_SHA256=$(sha256sum "$engine" | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
       - name: Validate the wallet
         env:

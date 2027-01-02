@@ -3,7 +3,7 @@
 import base64
 import json
 import os
-import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -87,16 +87,19 @@ class FinalizedRecords:
 
 
 def test_encrypted_backup_receives_after_restore_using_real_local_engine(tmp_path, monkeypatch):
-    executable = shutil.which("xian-matrict-wallet")
-    if not executable:
-        source = Path(__file__).resolve().parents[2] / "xian-js/packages/client"
-        executable = source / "bin/xian-matrict-wallet.mjs"
-        if not executable.is_file() or not (source / "dist/matrict/index.js").is_file():
-            if os.environ.get("XIAN_REQUIRE_MATRICT_ENGINE") == "1":
-                pytest.fail("The required pinned MatRiCT+ engine is missing")
+    if "XIAN_MATRICT_ENGINE" not in os.environ:
+        root = Path(__file__).resolve().parents[1]
+        sdk = root.parent / "xian-js"
+        if os.environ.get("XIAN_REQUIRE_MATRICT_ENGINE") == "1":
+            pytest.fail("The required pinned MatRiCT+ engine is missing")
+        if not (sdk / "packages/client/dist/matrict/index.js").is_file():
             pytest.skip("Requires the installed or built @xian-tech/client MatRiCT+ wallet")
-        (tmp_path / "xian-matrict-wallet").symlink_to(executable)
-        monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+        engine = tmp_path / "engine.json"
+        digest = subprocess.check_output(
+            ["node", root / "scripts/pack-matrict-engine.mjs", sdk, engine], text=True
+        ).strip()
+        monkeypatch.setenv("XIAN_MATRICT_ENGINE", str(engine))
+        monkeypatch.setenv("XIAN_MATRICT_ENGINE_SHA256", digest)
     node = FinalizedRecords()
     monkeypatch.setattr(cli, "Rpc", lambda url: node)
     runner = CliRunner()

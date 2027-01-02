@@ -12,43 +12,132 @@ def test_shielded_exposes_native_recovery_only():
     assert "archive" not in help_text.output
 
 
-def test_local_engine_receives_secrets_only_through_stdin(tmp_path, monkeypatch):
-    import os
+def pin_engine(tmp_path, monkeypatch, source, **overrides):
+    import hashlib
+    import json
+    import shutil
+    from pathlib import Path
 
+    node = Path(shutil.which("node")).resolve()
+    engine = tmp_path / "engine.json"
+    data = {
+        "node": str(node),
+        "node_sha256": hashlib.sha256(node.read_bytes()).hexdigest(),
+        "module": source,
+        "wasm": "AA==",
+        **overrides,
+    }
+    engine.write_text(json.dumps(data))
+    engine.chmod(0o600)
+    monkeypatch.setenv("XIAN_MATRICT_ENGINE", str(engine))
+    monkeypatch.setenv(
+        "XIAN_MATRICT_ENGINE_SHA256", hashlib.sha256(engine.read_bytes()).hexdigest()
+    )
+    return engine
+
+
+def test_local_engine_receives_secrets_only_through_stdin(tmp_path, monkeypatch):
     from xian_wallet_cli.matrict import execute
 
-    engine = tmp_path / "xian-matrict-wallet"
-    engine.write_text("""#!/usr/bin/env python3
-import json,sys
-assert len(sys.argv) == 1
-r = json.load(sys.stdin)
-assert r["version"] == 1 and r["password"] == "private test password"
-print(json.dumps({"ok": True, "balance": "123"}))
-""")
-    engine.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    pin_engine(
+        tmp_path,
+        monkeypatch,
+        """
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const r = JSON.parse(readFileSync(0, "utf8"));
+assert.equal(process.argv.length, 2);
+assert.equal(process.env.NODE_OPTIONS, undefined);
+assert.equal(process.env.WALLET_PASSWORD, undefined);
+assert.deepEqual([...readFileSync(process.env.XIAN_MATRICT_WASM)], [0]);
+assert.equal(r.version, 1);
+assert.equal(r.password, "private test password");
+console.log(JSON.stringify({ok:true, balance:"123"}));
+""",
+    )
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("NODE_OPTIONS", "--invalid-option")
+    monkeypatch.setenv("WALLET_PASSWORD", "private test password")
+    monkeypatch.setenv("XIAN_MATRICT_WASM", "/untrusted")
     result = execute("balance", {}, "private test password", backup={"sealed": "test"})
     assert result["balance"] == "123"
 
 
-def test_failed_engine_cannot_expose_the_secret_through_stderr(tmp_path, monkeypatch):
-    import os
+def test_rejects_missing_or_changed_engine_before_start(tmp_path, monkeypatch):
+    import subprocess
 
     import pytest
 
     from xian_wallet_cli.domain import WalletError
     from xian_wallet_cli.matrict import execute
 
-    engine = tmp_path / "xian-matrict-wallet"
-    engine.write_text("#!/bin/sh\ncat >&2\nexit 1\n")
-    engine.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("unexpected launch"))
+
+    def refused():
+        with pytest.raises(WalletError) as err:
+            execute("balance", {}, "hiddenpassword")
+        assert "hiddenpassword" not in str(err.value)
+
+    monkeypatch.delenv("XIAN_MATRICT_ENGINE", raising=False)
+    refused()
+    package = pin_engine(tmp_path, monkeypatch, "module")
+    package.write_text(package.read_text().replace("AA==", "AQ=="))
+    refused()
+    pin_engine(tmp_path, monkeypatch, "module", node_sha256="0" * 64)
+    refused()
+    pin_engine(tmp_path, monkeypatch, "module", node="node")
+    refused()
+    pin_engine(tmp_path, monkeypatch, "module", wasm="AA==!")
+    refused()
+    pin_engine(tmp_path, monkeypatch, "module")
+    monkeypatch.delenv("XIAN_MATRICT_ENGINE_SHA256")
+    refused()
+    package = pin_engine(tmp_path, monkeypatch, "module")
+    package.chmod(0o644)
+    refused()
+    monkeypatch.setenv("XIAN_MATRICT_ENGINE", "engine.json")
+    refused()
+
+
+def test_only_owner_or_system_controlled_runtimes(tmp_path, monkeypatch):
+    import hashlib
+    import os
+    from types import SimpleNamespace
+
+    import pytest
+
+    from xian_wallet_cli.engine import _check_runtime
+
+    node = tmp_path / "node"
+    node.write_bytes(b"test runtime")
+    digest = hashlib.sha256(node.read_bytes()).hexdigest()
+    info = SimpleNamespace(st_mode=0o100755, st_uid=0)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fstat", lambda fd: info)
+        _check_runtime(node, digest)
+        info.st_uid = os.geteuid() + 1
+        with pytest.raises(ValueError):
+            _check_runtime(node, digest)
+        info.st_uid = os.geteuid()
+        info.st_mode = 0o100775
+        with pytest.raises(ValueError):
+            _check_runtime(node, digest)
+
+
+def test_failed_engine_cannot_expose_the_secret_through_stderr(tmp_path, monkeypatch):
+    import pytest
+
+    from xian_wallet_cli.domain import WalletError
+    from xian_wallet_cli.matrict import execute
+
+    pin_engine(tmp_path, monkeypatch, "process.stdin.pipe(process.stderr);process.exitCode=1;")
     with pytest.raises(WalletError) as exc:
         execute("create", {}, "private test password")
+    assert exc.value.code == "engine_failed"
     assert "private test password" not in str(exc.value)
 
 
-def test_engine_errors_allow_only_known_user_messages(monkeypatch):
+def test_engine_errors_allow_only_known_user_messages():
     from types import SimpleNamespace
 
     import pytest
@@ -67,9 +156,8 @@ def test_engine_errors_allow_only_known_user_messages(monkeypatch):
         ("one-time invoice has already been used", "used_invoice"),
         ("hiddenpassword", "engine_failed"),
     ]:
-        monkeypatch.setattr(matrict.subprocess, "run", lambda *a, **kw: rejected(message))
         with pytest.raises(WalletError) as exc:
-            matrict.execute("transfer", {}, "hiddenpassword")
+            matrict.engine_reply(rejected(message))
         assert exc.value.code == expected
         assert "hiddenpassword" not in str(exc.value)
 
