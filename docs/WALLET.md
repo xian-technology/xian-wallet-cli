@@ -591,7 +591,17 @@ xian-wallet private spend private.wallet --invoice bob.invoice --amount 200 --fe
 
 For a withdrawal, replace `--invoice bob.invoice` with `--withdraw-to PUBLIC_ADDRESS`. The amount is the net payout. Review its own fee. A changed price stops submission. In JSON mode, submission also requires explicit owner authorization with `--authorize-and-submit`.
 
-A payment needs four spendable notes in two separate pairs and enough cover for two disjoint sets of 100 references. A withdrawal needs one pair and 100 references. A sufficient total balance alone may be unusable. This mode never falls back to a public payer.
+The original two-proof payment needs four spendable notes in two separate pairs and enough cover for two disjoint sets of 100 references. A withdrawal needs one pair and 100 references. A sufficient total balance alone may be unusable. This mode never falls back to a public payer.
+
+For the experimental single-proof payment, the network must also enable `single_proof_fees=True` at genesis. Use a matching local SDK and test funds. Preview it explicitly.
+
+```sh
+xian-wallet private spend private.wallet --invoice bob.invoice --amount 200 --single-proof --review-only
+```
+
+Check the exact fee and keep `--single-proof` when submitting. For example, if you approve a quoted fee of 90 XIAN, replace `--review-only` with `--fee 90 --receipt payment.hash`. The two selected notes must cover 290 XIAN together. The recipient receives 200 XIAN. There is no automatic switch to a different fee mode. Withdrawals already use one proof and do not accept this option.
+
+In both modes the fee and operation are public. No public payer address is supplied. The submission node may observe your network address. Single-proof payments have a recognizable format and need independent review before use with real funds.
 
 The hash file is saved before broadcast. Admission alone does not mean the transaction is final. After an interruption check the saved hash and sync the private wallet before trying again. A submitted frame can still be relayed. Keep invoices, signed records and wallet files private.
 

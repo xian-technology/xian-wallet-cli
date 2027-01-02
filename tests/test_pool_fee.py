@@ -9,6 +9,7 @@ from xian_wallet_cli.domain import NATIVE_POOL, Network, WalletError
 
 
 class Node:
+    single = True
     rate = 500
     sent = None
 
@@ -21,6 +22,8 @@ class Node:
     async def state(self, *keys):
         if keys == (NATIVE_POOL, "private_fees_v1"):
             return True
+        if keys == (NATIVE_POOL, "single_proof_fees_v2"):
+            return self.single
         assert keys == ("chi_cost", "S", "value")
         return self.rate
 
@@ -34,6 +37,10 @@ def test_prices():
     network = asyncio.run(node.identity())
     assert asyncio.run(pool_fee.price(node, network, "transfer"))["approvedAtoms"] == "18000000000"
     assert asyncio.run(pool_fee.price(node, network, "withdraw"))["approvedAtoms"] == "9000000000"
+    assert asyncio.run(pool_fee.price(node, network, "single"))["approvedAtoms"] == "9000000000"
+    node.single = False
+    with pytest.raises(WalletError):
+        asyncio.run(pool_fee.price(node, network, "single"))
     node.rate = 1
     assert (
         asyncio.run(pool_fee.price(node, network, "withdraw"))["approvedAtoms"] == "4500000000000"
@@ -68,7 +75,8 @@ def test_checked_frame():
         value[offset] ^= 1
 
 
-def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, monkeypatch):
+@pytest.mark.parametrize("single", [False, True])
+def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, monkeypatch, single):
     import json
     from contextlib import nullcontext
 
@@ -86,17 +94,19 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
     monkeypatch.setattr(pool_fee, "password_for", lambda *a, **kw: "disposable-test")
     monkeypatch.setattr(pool_fee, "locked_backup", lambda _: nullcontext({}))
     monkeypatch.setattr(pool_fee, "save_backup", lambda *a, **kw: None)
-    raw = bytearray(194995)
-    raw[:12] = b"XPF1" + int(18000000000).to_bytes(8, "little")
+    price = 90 if single else 180
+    raw = bytearray(97253 if single else 194995)
+    raw[:12] = (b"XPF2" if single else b"XPF1") + (price * 100_000_000).to_bytes(8, "little")
     raw[12:17] = b"XMP1\x02"
-    raw[97253:97258] = b"XMP1\x03"
-    raw[184004:184012] = raw[4:12]
+    if not single:
+        raw[97253:97258] = b"XMP1\x03"
+        raw[184004:184012] = raw[4:12]
     tx_hash = hashlib.sha256(raw).hexdigest().upper()
     calls = []
 
     def engine(op, scope, password, **kwargs):
         calls.append(op)
-        assert kwargs["privateFee"]["approvedAtoms"] == "18000000000"
+        assert kwargs["privateFee"]["approvedAtoms"] == str(price * 100_000_000)
         return dict(
             ok=True,
             privateFrame=base64.b64encode(raw).decode(),
@@ -120,6 +130,8 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
         "--amount",
         "200",
     ]
+    if single:
+        args.append("--single-proof")
     runner = CliRunner()
 
     def run(*extra):
@@ -127,14 +139,51 @@ def test_explicit_self_paid_cli_requires_review_and_preserves_hash(tmp_path, mon
         assert "disposable-test" not in r.stdout and "secret" not in r.stdout
         return r
 
+    assert run("--review-only", "--authorize-and-submit").exit_code != 0
     review = run("--review-only")
     assert review.exit_code == 0, review.output
-    assert json.loads(review.stdout)["data"]["total_xian"] == "380"
+    assert json.loads(review.stdout)["data"]["total_xian"] == str(200 + price)
     assert not calls
-    assert run("--fee", "180", "--receipt", str(receipt)).exit_code != 0
+    assert run("--fee", str(price), "--receipt", str(receipt)).exit_code != 0
     assert run("--fee", "179", "--receipt", str(receipt), "--authorize-and-submit").exit_code != 0
     assert not calls and not receipt.exists()
-    sent = run("--fee", "180", "--receipt", str(receipt), "--authorize-and-submit")
+    sent = run("--fee", str(price), "--receipt", str(receipt), "--authorize-and-submit")
     assert sent.exit_code == 0, sent.output
-    assert calls == ["private-fee-transfer"]
+    assert calls == ["private-fee-single" if single else "private-fee-transfer"]
     assert receipt.read_text().strip() == tx_hash and node.sent == raw
+
+
+def test_single_frame_rejects_mismatched_review():
+    frame = bytearray(97253)
+    frame[:12] = b"XPF2" + int(42).to_bytes(8, "little")
+    frame[12:17] = b"XMP1\x02"
+
+    def check():
+        return pool_fee.checked_frame(
+            {
+                "privateFrame": base64.b64encode(frame).decode(),
+                "privateFrameHash": hashlib.sha256(frame).hexdigest().upper(),
+            },
+            "single",
+            "invoice",
+            "10",
+            "42",
+        )
+
+    assert check()[0] == frame
+    for offset in (3, 4, 12, 16):
+        frame[offset] ^= 1
+        with pytest.raises(WalletError):
+            check()
+        frame[offset] ^= 1
+    frame.append(0)
+    with pytest.raises(WalletError):
+        check()
+
+
+def test_single_option_only_works_with_an_invoice(tmp_path):
+    with pytest.raises(WalletError, match="requires an invoice"):
+        pool_fee._payment_mode(None, "ab" * 32, None, True)
+    with pytest.raises(WalletError):
+        pool_fee._payment_mode(tmp_path, "ab" * 32, None, True)
+    assert pool_fee._payment_mode(None, "ab" * 32, None, False) == ("withdraw", "withdraw")
